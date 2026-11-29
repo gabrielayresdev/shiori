@@ -21,3 +21,23 @@ export function authErrorMessage(error: { code?: string; status?: number }): str
   if (error.status === 429) return TOO_MANY_REQUESTS;
   return (error.code && AUTH_ERROR_LABEL[error.code]) || GENERIC_AUTH_ERROR;
 }
+
+export const PROVIDER_LABEL: Record<string, string> = {
+  gemini: 'Google Gemini',
+};
+
+export const LLM_SETTINGS_ERROR_LABEL: Record<string, string> = {
+  invalid_api_key: 'A chave foi recusada pelo provedor. Confira e tente de novo.',
+  provider_unavailable: 'Não foi possível validar a chave agora. Tente de novo em instantes.',
+  api_key_required: 'Informe a chave de API.',
+  invalid_body: 'Dados inválidos. Confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+};
+
+const GENERIC_SAVE_ERROR = 'Não foi possível salvar. Tente de novo.';
+
+// The API answers with { reason } and the BFF with { code } when the API is down.
+export function llmSettingsErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && LLM_SETTINGS_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
