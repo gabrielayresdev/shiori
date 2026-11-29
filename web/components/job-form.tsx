@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { applicationHref } from '@/lib/anchors';
 import {
   type JobData,
   type JobForm as FormValues,
@@ -93,8 +94,7 @@ export function JobForm({ url, initial, rawText, onDuplicate }: Props) {
       return;
     }
     // A full navigation, so the list is fresh and :target highlights the new item.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- :target needs a real navigation
-    window.location.assign(`/#app-${json.id}`);
+    window.location.assign(applicationHref(json.id));
   }
 
   return (

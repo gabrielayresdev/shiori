@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only), RF02–RF04 (job import by link or pasted text, LinkedIn and generic fetchers, save with a minimal list on `/`; plan and decisions in `docs/job-import.md`).
+Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only), RF02–RF04 (job import by link or pasted text, LinkedIn and generic fetchers, save; plan and decisions in `docs/job-import.md`), RF05 (applications table with server-side filters) and RF08 (`stale`/`expired` flags, `applications/stale.ts`).
 
 ## Commands
 

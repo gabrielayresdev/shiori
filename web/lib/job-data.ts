@@ -38,14 +38,19 @@ export type JobData = z.infer<typeof JobDataSchema>;
 // POST /api/extract 200 response.
 export type ExtractResult = { data: JobData; source: string; externalId: string; text: string };
 
-// GET /api/applications item.
+// GET /api/applications item. stale/expired are computed by the API (RF08).
 export type ApplicationListItem = {
   id: number;
   company: string;
   title: string;
   status: Status;
+  // YYYY-MM-DD.
+  deadline: string | null;
+  remote: Remote | null;
   url: string;
-  createdAt: string;
+  lastEventAt: string;
+  stale: boolean;
+  expired: boolean;
 };
 
 // Max length of the job text kept with the application (same as the API).

@@ -54,6 +54,19 @@ export const STATUS_LABEL: Record<Status, string> = {
   rejected: 'Reprovada',
 };
 
+// Badge colors per status.
+export const STATUS_BADGE_CLASS: Record<Status, string> = {
+  saved: 'bg-muted text-foreground',
+  applied: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  in_process: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  interview: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  offer: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  rejected: 'bg-red-500/15 text-red-700 dark:text-red-300',
+};
+
+export const STALE_LABEL = 'Sem resposta';
+export const EXPIRED_LABEL = 'Prazo vencido';
+
 export const SENIORITY_LABEL: Record<Seniority, string> = {
   intern: 'Estágio',
   junior: 'Júnior',

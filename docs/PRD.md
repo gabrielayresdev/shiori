@@ -89,8 +89,12 @@
 
 ### RF05 — Listar candidaturas
 - Tabela com: empresa, cargo, status (badge), prazo, modelo de trabalho, última atualização.
-- Filtros: status, "prazo nos próximos 7 dias", esconder paradas.
-- Ordenação padrão: prazo mais próximo primeiro; `rejected` no fim.
+- Filtros (no servidor, guardados na URL da `/`):
+  - **status**, com vários selecionáveis (nenhum = todos);
+  - **"prazo nos próximos 7 dias"**: prazo entre hoje e hoje + 7, para qualquer status;
+  - **"esconder paradas"**: esconde as `stale` **e** as `expired`. Começa desligado.
+- Ordenação padrão por grupos: primeiro as `saved`, por prazo mais próximo (sem prazo no fim do grupo); depois as ativas (`applied`, `in_process`, `interview`, `offer`), as há mais tempo sem atualização primeiro; por fim as `rejected`, as mais recentes primeiro. Clicar no cabeçalho de uma coluna reordena (no client, sobre o resultado filtrado).
+- "Última atualização" é o `last_event_at`: só muda com uma mudança de status.
 - No mobile, as linhas viram cards compactos com os mesmos dados.
 
 ### RF06 — Detalhes e histórico
@@ -114,6 +118,7 @@
 
 - Uma candidatura `saved` com prazo vencido é sinalizada como **expirada**.
 - A sinalização é calculada na consulta. O status no banco não muda, e uma nova atualização remove a sinalização automaticamente.
+- "Hoje" (prazo vencido, filtro de prazo) é a data em `America/Sao_Paulo`.
 
 ### RF09 — Configuração de LLM
 - Tela de configurações onde o usuário escolhe o provider, o modelo (de uma lista fixa por provider) e informa a API key.
@@ -277,7 +282,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `*` | `/auth/*` | Rotas do Better Auth |
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
-| `GET` | `/applications` | Lista com `stale`/`expired` calculados. Query: `status`, `hideStale`, `deadlineWithin`. Hoje (RF04) é mínima: `{ applications: [{ id, company, title, status, url, createdAt }] }` |
+| `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status |
 | `GET` | `/applications/:id/events` | Timeline da candidatura (carregada ao expandir a linha) |
 | `POST` | `/applications/:id/transitions` | `{ to, note? }` → muda status via `transition()` |
@@ -578,9 +583,9 @@ const STALE_AFTER_DAYS: Partial<Record<Status, number>> = {
 };
 ```
 
-O service monta o `case`/`where` a partir desse mapa e devolve `stale: boolean` e `expired: boolean` em cada candidatura:
+O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do Prisma (para o filtro `hideStale`) quanto os flags `stale: boolean` e `expired: boolean` de cada linha, calculados em JS. Assim o filtro e o badge não divergem.
 - `stale` = `last_event_at < now() - limite[status]`
-- `expired` = `status = 'saved' and deadline < current_date`
+- `expired` = `status = 'saved' and deadline < hoje`, com "hoje" em `America/Sao_Paulo`
 
 ---
 

@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { DuplicateApplicationError } from '../common/errors.js';
 import { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { JobSourceResolver } from '../job-sources/job-source.resolver.js';
-import type { CreateApplication } from './applications.schema.js';
+import type { CreateApplication, ListApplicationsQuery } from './applications.schema.js';
 import { insertEvent } from './events.js';
+import { addDays, flaggedWhere, flags, todayInAppTz } from './stale.js';
 
 @Injectable()
 export class ApplicationsService {
@@ -59,13 +60,64 @@ export class ApplicationsService {
     }
   }
 
-  // Minimal list for the home page; RF05 replaces it.
-  async list(userId: string) {
-    const applications = await this.prisma.application.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, company: true, title: true, status: true, url: true, createdAt: true },
+  // RF05 list with the RF08 flags. Filters run in the query; the default
+  // order (status groups) runs here, since orderBy can't express it.
+  async list(userId: string, query: ListApplicationsQuery) {
+    const now = new Date();
+    const and: Prisma.ApplicationWhereInput[] = [{ userId }];
+    if (query.status.length > 0) and.push({ status: { in: query.status } });
+    if (query.hideStale) and.push({ NOT: flaggedWhere(now) });
+    if (query.deadlineWithin !== undefined) {
+      const today = todayInAppTz(now);
+      and.push({ deadline: { gte: today, lte: addDays(today, query.deadlineWithin) } });
+    }
+
+    const rows = await this.prisma.application.findMany({
+      where: { AND: and },
+      select: {
+        id: true,
+        company: true,
+        title: true,
+        status: true,
+        deadline: true,
+        remote: true,
+        url: true,
+        lastEventAt: true,
+      },
     });
+
+    const applications = rows.sort(compareDefault).map((row) => ({
+      ...row,
+      deadline: row.deadline ? row.deadline.toISOString().slice(0, 10) : null,
+      ...flags(row, now),
+    }));
     return { applications };
   }
+}
+
+type Sortable = { id: number; status: string; deadline: Date | null; lastEventAt: Date };
+
+// saved first, then the active statuses, then rejected.
+function group(status: string): number {
+  if (status === 'saved') return 0;
+  if (status === 'rejected') return 2;
+  return 1;
+}
+
+// saved: nearest deadline first, no deadline last. Active: the longest
+// without an event first. rejected: the most recent first. Ties: newest id.
+function compareDefault(a: Sortable, b: Sortable): number {
+  const byGroup = group(a.status) - group(b.status);
+  if (byGroup !== 0) return byGroup;
+  let byField: number;
+  if (a.status === 'saved') {
+    const da = a.deadline?.getTime() ?? Infinity;
+    const db = b.deadline?.getTime() ?? Infinity;
+    byField = da === db ? 0 : da < db ? -1 : 1;
+  } else if (a.status === 'rejected') {
+    byField = b.lastEventAt.getTime() - a.lastEventAt.getTime();
+  } else {
+    byField = a.lastEventAt.getTime() - b.lastEventAt.getTime();
+  }
+  return byField !== 0 ? byField : b.id - a.id;
 }
