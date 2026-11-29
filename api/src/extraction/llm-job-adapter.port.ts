@@ -13,3 +13,7 @@ export type LlmConfig = { model: string; apiKey: string };
 // Output that could not be read as JSON (blocked, empty or truncated answer).
 // Counts as a failed attempt; `message` is for logs and holds no output.
 export class MalformedLlmOutputError extends Error {}
+
+// The provider refused this input (safety filter). The same text would be
+// refused again, so it is not retried.
+export class BlockedLlmInputError extends Error {}

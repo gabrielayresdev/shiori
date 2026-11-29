@@ -7,6 +7,7 @@ import {
 } from '../../common/errors.js';
 import { JobDataSchema } from '../job-data.schema.js';
 import {
+  BlockedLlmInputError,
   type LlmConfig,
   type LlmJobAdapter,
   MalformedLlmOutputError,
@@ -15,6 +16,16 @@ import { systemInstructions, userContent } from '../prompt.js';
 
 // Budget: fetch 10 s + 3 attempts × 25 s = 85 s, under the BFF's 90 s.
 const TIMEOUT_MS = 25_000;
+
+// Refusals that the same text would hit again.
+const BLOCKED_FINISH_REASONS = new Set([
+  'SAFETY',
+  'PROHIBITED_CONTENT',
+  'BLOCKLIST',
+  'SPII',
+  'IMAGE_SAFETY',
+  'RECITATION',
+]);
 
 // Zod's JSON Schema without the keywords Gemini's subset doesn't take: $schema
 // and the long date `pattern` (`format: date` stays). Zod still validates the output.
@@ -92,9 +103,12 @@ export class GeminiAdapter implements LlmJobAdapter {
       `${this.config.model} ${res.status} in ${duration}ms, finishReason ${candidate?.finishReason ?? 'none'}`,
     );
     if (promptFeedback?.blockReason) {
-      throw new MalformedLlmOutputError(`prompt blocked: ${promptFeedback.blockReason}`);
+      throw new BlockedLlmInputError(`prompt blocked: ${promptFeedback.blockReason}`);
     }
-    if (!candidate || candidate.finishReason === 'SAFETY') {
+    if (candidate?.finishReason && BLOCKED_FINISH_REASONS.has(candidate.finishReason)) {
+      throw new BlockedLlmInputError(`answer blocked: ${candidate.finishReason}`);
+    }
+    if (!candidate) {
       throw new MalformedLlmOutputError('no usable candidate');
     }
     const output = candidate.content?.parts?.map((part) => part.text ?? '').join('') ?? '';

@@ -3,6 +3,38 @@ import { getEnv } from '@/lib/env';
 // Long enough for an LLM extraction with retries.
 const UPSTREAM_TIMEOUT_MS = 90_000;
 
+// Larger than any body the API accepts (512kb JSON). Checked before buffering,
+// since this route runs for anyone, signed in or not.
+const MAX_BODY_BYTES = 1024 * 1024;
+
+// The request body, or null when it is over the limit. Reads the stream with a
+// cap, because content-length can be missing (chunked) or wrong.
+async function readBody(req: Request): Promise<Uint8Array<ArrayBuffer> | null> {
+  const length = Number(req.headers.get('content-length'));
+  if (Number.isFinite(length) && length > MAX_BODY_BYTES) return null;
+  if (!req.body) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = req.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 // BFF: the browser only talks to Next; everything under /api/* is forwarded
 // to the Nest API with the /api prefix stripped.
 
@@ -33,6 +65,15 @@ async function proxy(req: Request, { params }: RouteContext<'/api/[...path]'>) {
   const { path } = await params;
   const { search } = new URL(req.url);
 
+  let body: Uint8Array<ArrayBuffer> | null | undefined;
+  try {
+    body = ['GET', 'HEAD'].includes(req.method) ? undefined : await readBody(req);
+  } catch {
+    // The client dropped the connection mid-upload.
+    return Response.json({ code: 'BAD_REQUEST' }, { status: 400 });
+  }
+  if (body === null) return Response.json({ code: 'PAYLOAD_TOO_LARGE' }, { status: 413 });
+
   const headers = new Headers();
   for (const name of FORWARDED_REQUEST_HEADERS) {
     const value = req.headers.get(name);
@@ -48,7 +89,7 @@ async function proxy(req: Request, { params }: RouteContext<'/api/[...path]'>) {
       {
         method: req.method,
         headers,
-        body: ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer(),
+        body,
         redirect: 'manual',
         cache: 'no-store',
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

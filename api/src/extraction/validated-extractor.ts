@@ -2,7 +2,11 @@ import { Logger } from '@nestjs/common';
 import { ExtractionFailedError } from '../common/errors.js';
 import { truncateText } from '../common/text.js';
 import { dedupeStack, type JobData, JobDataSchema } from './job-data.schema.js';
-import { type LlmJobAdapter, MalformedLlmOutputError } from './llm-job-adapter.port.js';
+import {
+  BlockedLlmInputError,
+  type LlmJobAdapter,
+  MalformedLlmOutputError,
+} from './llm-job-adapter.port.js';
 
 // Wraps any adapter with Zod validation and retries that feed the errors back.
 export class ValidatedJobExtractor {
@@ -21,6 +25,11 @@ export class ValidatedJobExtractor {
       try {
         raw = await this.adapter.extractRaw(text, feedback);
       } catch (error) {
+        if (error instanceof BlockedLlmInputError) {
+          const message = `attempt ${attempt + 1}: ${error.message}`;
+          this.logger.warn(message);
+          throw new ExtractionFailedError(message, text);
+        }
         if (!(error instanceof MalformedLlmOutputError)) throw error;
         this.logger.warn(`attempt ${attempt + 1}: ${error.message}`);
         feedback = 'The answer was not valid JSON matching the schema.';

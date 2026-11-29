@@ -41,6 +41,11 @@ blockList.addSubnet('::', 96, 'ipv6');
 blockList.addSubnet('64:ff9b::', 96, 'ipv6');
 blockList.addSubnet('64:ff9b:1::', 48, 'ipv6');
 blockList.addSubnet('2002::', 16, 'ipv6');
+// IPv4-translated (SIIT), Teredo, deprecated site-local and discard-only.
+blockList.addSubnet('::ffff:0:0:0', 96, 'ipv6');
+blockList.addSubnet('2001::', 32, 'ipv6');
+blockList.addSubnet('fec0::', 10, 'ipv6');
+blockList.addSubnet('100::', 64, 'ipv6');
 blockList.addSubnet('fc00::', 7, 'ipv6');
 blockList.addSubnet('fe80::', 10, 'ipv6');
 blockList.addSubnet('ff00::', 8, 'ipv6');
