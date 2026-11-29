@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Merges into develop or main must pass lint and build for every app.
+set -euo pipefail
+
+hooks_dir=$(dirname "$0")
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")
+
+case "$branch" in
+  main|develop) exec "$hooks_dir/checks.sh" web api ;;
+  *) exit 0 ;;
+esac

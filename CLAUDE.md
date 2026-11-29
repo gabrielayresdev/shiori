@@ -1,0 +1,83 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project status
+
+Shiori is a personal job-application tracker. The repo has no code yet: the only source of truth is `docs/PRD.md` (product spec and technical design, written in Portuguese). Read the relevant PRD section before implementing a feature, and update this file with real build/lint/run commands once `web/` and `api/` are scaffolded.
+
+The guiding principle is **pragmatic and minimal**: the project must not take time away from actually applying to jobs. Automated tests are explicitly out of scope for the MVP.
+
+## Git flow
+
+**Branches:**
+- `main`: deployable. It only receives `--no-ff` merges from `develop` (releases) and from `hotfix/*`.
+- `develop`: integration. It only receives `--no-ff` merges from `feature/*` and `fix/*`.
+- `feature/<name>` and `fix/<name>`: branch from `develop`.
+- `hotfix/<name>`: branch from `main`, then merge into both `main` and `develop`.
+
+**Hooks** (versioned in `.githooks/`; run `git config core.hooksPath .githooks` once after cloning):
+- `pre-commit` blocks direct commits on `main`/`develop`. It runs `lint` + `build` for each app (`web`, `api`) with staged changes.
+- `pre-merge-commit` and finishing an interrupted merge both run `lint` + `build` for every app.
+- `.githooks/checks.sh web api` runs the same checks by hand. Apps without a `package.json` are skipped. An app that has one but lacks a `lint` or `build` script fails.
+- Checks run on the working tree, not the index, so stage everything that belongs to the commit.
+- Never bypass the hooks with `--no-verify`.
+
+**Before every commit, in this order:**
+1. Run `.githooks/checks.sh` for the touched apps and fix everything until it passes.
+2. Review the staged diff with the `code-review` skill: `medium` for commits on feature/fix branches, `high` before merging into `main`. Use `max`/`ultra` only if the user asks.
+3. Give the user one verdict:
+   - **Not ready:** any `important` finding (correctness bug, security issue, broken rule from this file such as status written outside `transition()` or a fetch without SSRF checks). Fix it before committing.
+   - **Ready for develop:** no `important` findings. The work can be partial, but it must not break existing flows. The branch can be merged into `develop`.
+   - **Ready for main:** everything on `develop` meets the bar for develop, the feature meets its PRD requirement (RF0x) end to end, and the flow was run manually in the app (there are no automated tests).
+4. Commit using Conventional Commits, with no `Co-Authored-By` trailer.
+
+Merge into `develop` only on a "ready for develop" verdict. Merge into `main` only on a "ready for main" verdict and with the user's confirmation. Push only when asked.
+
+## Planned layout
+
+- `web/`: Next.js (App Router), shadcn/ui, TanStack Table, react-hook-form + Zod.
+- `api/`: NestJS on **Express** (not Fastify; the Better Auth integration needs Express).
+- Each has its own `package.json` and Dockerfile. There is no monorepo tooling and no shared package.
+- Deployed with Docker Compose on a VPS: Caddy → `web` → `api` → `postgres`.
+
+## Architecture rules that span files
+
+**BFF only.** The browser talks only to Next. A catch-all route handler `web/app/api/[...path]/route.ts` proxies to `API_INTERNAL_URL` and must forward `cookie` on the request and `Set-Cookie` on the response (Better Auth sessions depend on it). Server Components call the Nest API directly over the internal URL, forwarding the cookie from `cookies()`. The Nest API is never exposed publicly, but its global auth guard is still the real protection.
+
+**Auth.** Better Auth lives in Nest (via `@thallesp/nestjs-better-auth`), email + password only. It requires the body parser disabled in `main.ts`, a global guard (every route protected except `/auth/*`), and `baseURL`/`trustedOrigins` set to the **public Next domain**, not `http://api:3000`. Next uses only `better-auth/react`.
+
+**Nest modules are organized by feature**: `auth/`, `applications/`, `job-sources/`, `extraction/`, `llm-settings/`, `common/` (validated env, errors, exception filter, SSRF and crypto utils).
+
+**Job import is always one path through the LLM.** Fetchers (`job-sources/fetchers/*.fetcher.ts`, one per file) only produce *text* for the LLM. Structured source data (JSON-LD, the LinkedIn criteria, the Gupy API) is put into the prompt as context and never saved directly. Fetchers are registered as an array under the `JOB_FETCHERS` token, and `GenericFetcher` must stay **last** because it accepts any URL. `POST /extract` never saves anything. Saving happens in `POST /applications` after the user reviews the data.
+
+**LLM extraction uses ports and adapters.** `LlmJobAdapter` adapters (one file per provider: openai, anthropic, mock) only return raw JSON. `ValidatedJobExtractor` wraps any adapter and handles Zod validation plus up to 2 retries, feeding the Zod errors back into the prompt. `LlmAdapterFactory.forUser(userId)` builds the extractor at runtime from that user's stored settings. The model list per provider is hard-coded.
+
+**`JobData` Zod schema is duplicated** in `api/src/extraction/job-data.schema.ts` and in the web app. Change both together.
+
+**Status changes go through `transition()` only.** It validates against the `TRANSITIONS` map, blocks a non-`user` actor from moving an application out of a user-set `rejected`/`offer`, updates `status`, `last_event_at` and `applied_at`, and inserts an `events` row, all in one transaction. Nothing else may write `applications.status` or `last_event_at`. `PATCH /applications/:id` edits fields but never the status.
+
+**`stale` and `expired` are computed at query time** from `STALE_AFTER_DAYS` and `deadline`. They are never stored and never become statuses.
+
+**Dedup** uses `(user_id, source, external_id)`, never the raw URL. When a source has no ID, `external_id` is the normalized URL (no query string, no trailing slash, lowercase).
+
+## Security requirements
+
+- Run SSRF protection before **any** outbound fetch of a user-supplied URL: resolve DNS, block private, loopback, link-local and metadata ranges, and allow only http/https. Also apply a timeout and a response size limit.
+- LLM API keys are encrypted with AES-256-GCM (IV + auth tag + ciphertext in `api_key_enc`). The master key exists only in the `api` env. The key never goes back to the frontend (only `api_key_last4`) and is never logged, and neither is the whole settings object.
+- Env files are per service (`.env.web`, `.env.api`, `.env.db`). `web` never gets DB credentials or the master key.
+- Containers run as `node`, `read_only`, with `cap_drop: [ALL]`. Never mount `docker.sock`. Pin a patched Node base image (see PRD §13 for the Brotli CVE that affects the generic fetcher).
+
+## Code conventions
+
+- Zod at every boundary: LLM output, request bodies, and env vars (validated at startup; the app refuses to boot if one is missing).
+- Thin controllers with logic in services. Typed domain errors (`ExtractionFailedError`, `SourceBlockedError`, `InvalidTransitionError`, …) are mapped to HTTP by one exception filter. See the `/extract` error table in PRD §6 for the status codes and `reason` values the frontend relies on.
+- Only add abstractions where there is more than one real implementation (LLM adapters, fetchers). Avoid a repository layer over the ORM, CQRS, event sourcing, DDD aggregates, `IFooService` interfaces, and a generic `LlmService`.
+- TypeScript `strict: true`, ESLint + Prettier.
+- **Language:** code, DB names and enum values, comments, logs, internal errors, commits and branch names are in **English**. Everything the user sees on the site is in **Portuguese**. The backend returns error *codes* (e.g. `reason: 'blocked'`) and never user-facing text, except `events.note`, which is written in Portuguese. Enum values are translated in label maps in `web/lib/labels.ts`, with no i18n library.
+- Commits follow Conventional Commits (`feat: add linkedin fetcher`).
+
+## Open decisions (ask before choosing)
+
+- ORM: Prisma or Drizzle. The PRD's SQL is ORM-agnostic. Better Auth's CLI generates `user`, `session`, `account` and `verification`.
+- Single-owner vs. multi-user, which decides whether Better Auth stays.

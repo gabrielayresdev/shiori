@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Git flow guard + lint/build for the apps touched by this commit.
+set -euo pipefail
+
+hooks_dir=$(dirname "$0")
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")
+
+# Finishing a merge (after a conflict or a failed pre-merge-commit) lands here:
+# allow it on any branch, but check every app.
+if git rev-parse --verify -q MERGE_HEAD >/dev/null; then
+  exec "$hooks_dir/checks.sh" web api
+fi
+
+# main and develop only receive merges. The root commit is the one exception.
+if git rev-parse --verify -q HEAD >/dev/null; then
+  case "$branch" in
+    main|develop)
+      echo "[pre-commit] direct commits to '$branch' are not allowed." >&2
+      echo "[pre-commit] create a branch: git switch -c feature/<name> develop" >&2
+      exit 1
+      ;;
+  esac
+fi
+
+apps=()
+for app in web api; do
+  if git diff --cached --name-only -- "$app/" | grep -q .; then
+    apps+=("$app")
+  fi
+done
+
+if [ ${#apps[@]} -eq 0 ]; then
+  echo "[pre-commit] no app changes staged, skipping lint/build"
+  exit 0
+fi
+
+# Note: checks run on the working tree, so stage everything that belongs to the commit.
+exec "$hooks_dir/checks.sh" "${apps[@]}"

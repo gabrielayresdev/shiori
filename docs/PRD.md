@@ -1,0 +1,785 @@
+# Job Tracker — PRD + TDD (MVP)
+
+> Documento de referência para o desenvolvimento. Reúne as decisões de produto e as decisões técnicas tomadas até agora.
+> Última revisão: 28/11/2026
+
+---
+
+## Sumário
+
+1. [Contexto e objetivo](#1-contexto-e-objetivo)
+2. [Escopo do MVP](#2-escopo-do-mvp)
+3. [Requisitos de produto](#3-requisitos-de-produto)
+4. [Arquitetura](#4-arquitetura)
+5. [Modelo de dados](#5-modelo-de-dados)
+6. [API](#6-api)
+7. [Importação de vagas](#7-importação-de-vagas)
+8. [Extração com LLM](#8-extração-com-llm)
+9. [Status e histórico](#9-status-e-histórico)
+10. [Frontend](#10-frontend)
+11. [Autenticação](#11-autenticação)
+12. [Padrões de código](#12-padrões-de-código)
+13. [Infraestrutura e segurança](#13-infraestrutura-e-segurança)
+14. [Decisões em aberto](#14-decisões-em-aberto)
+15. [Futuro (fora do MVP)](#15-futuro-fora-do-mvp)
+
+---
+
+## 1. Contexto e objetivo
+
+**Problema:** acompanhar candidaturas espalhadas por várias plataformas (LinkedIn, Gupy, páginas de carreira) é manual e fácil de perder: prazos passam, candidaturas são esquecidas, não fica registro do que aconteceu em cada processo.
+
+**Objetivo:** um tracker pessoal de candidaturas que ajude a conseguir um emprego nos próximos 2 meses. O usuário cola o link de uma vaga, o sistema extrai os dados, o usuário revisa e salva, e depois acompanha o status de cada candidatura num só lugar.
+
+**Princípios:**
+- **Pragmático e mínimo:** o projeto não pode competir com o tempo de se candidatar. Nada de abstração sem necessidade real.
+- **Humano no controle:** a LLM sugere, o usuário revisa antes de salvar.
+- **Rastreabilidade:** toda mudança de status registra quem fez (usuário ou automação) e por quê.
+
+---
+
+## 2. Escopo do MVP
+
+### Dentro
+
+- Autenticação com email + senha
+- Importação de vaga por link, com extração via LLM e revisão em formulário antes de salvar
+- Fallback de colar o texto da vaga manualmente
+- Lista de candidaturas em tabela, com filtros e ordenação
+- Linha expansível com detalhes e timeline de atualizações
+- Mudança de status com anotação
+- Sinalização de candidaturas paradas (calculada, sem job)
+- Configuração do provider/modelo de LLM e da API key pela própria interface
+- Deploy em containers numa VPS
+
+### Fora
+
+- Integração com e-mail (ainda sem decisão de implementação)
+- Bot do Telegram
+- Agregação/crawling automático de vagas
+- Kanban
+- Testes automatizados
+- Matching de vagas com perfil
+
+---
+
+## 3. Requisitos de produto
+
+### RF01 — Autenticação
+- Usuário faz login com email e senha.
+- Todas as telas e endpoints, exceto login, exigem sessão.
+
+### RF02 — Importar vaga por link
+- Tela com um input de texto para o link da vaga.
+- Ao enviar, o sistema busca a vaga, extrai os dados **sempre com a LLM** e exibe um **formulário editável preenchido**. Nada é salvo nesta etapa.
+- O formulário sempre mostra um aviso para conferir os campos antes de salvar.
+- Se a vaga já foi salva, o sistema avisa e mostra um link para ela, sem chamar a LLM.
+
+### RF03 — Importar vaga por texto
+- Se a busca falhar (bloqueio, authwall, página que depende de JavaScript), o formulário abre com um textarea para colar o texto da vaga, que passa pela mesma extração.
+- É o caminho manual para o LinkedIn quando o endpoint público falha.
+
+### RF04 — Salvar candidatura
+- O usuário revisa ou corrige os campos e confirma.
+- A candidatura é salva com status `saved` e um evento inicial no histórico.
+
+### RF05 — Listar candidaturas
+- Tabela com: empresa, cargo, status (badge), prazo, modelo de trabalho, última atualização.
+- Filtros: status, "prazo nos próximos 7 dias", esconder paradas.
+- Ordenação padrão: prazo mais próximo primeiro; `rejected` no fim.
+- No mobile, as linhas viram cards compactos com os mesmos dados.
+
+### RF06 — Detalhes e histórico
+- Clicar numa linha expande uma área abaixo dela, com layout livre (não segue as colunas da tabela):
+  - **Detalhes:** stack, contrato, local, link da vaga, notas gerais e a ação de mudar status.
+  - **Timeline:** atualizações da mais recente para a mais antiga, com status, data relativa (data exata no hover), ícone e nome do ator, e a anotação.
+- No mobile, detalhes e timeline aparecem empilhados.
+
+### RF07 — Mudar status
+- O usuário escolhe o novo status e pode adicionar uma anotação.
+- Só transições válidas são permitidas (ver [seção 9](#9-status-e-histórico)).
+
+### RF08 — Candidaturas paradas
+- Uma candidatura é sinalizada como **parada** (`stale`) quando fica sem atualização além do limite do seu status:
+
+| Status | Parada após |
+|---|---|
+| `applied` | 30 dias |
+| `in_process` | 21 dias |
+| `interview` | 14 dias |
+
+- Uma candidatura `saved` com prazo vencido é sinalizada como **expirada**.
+- A sinalização é calculada na consulta. O status no banco não muda, e uma nova atualização remove a sinalização automaticamente.
+
+### RF09 — Configuração de LLM
+- Tela de configurações onde o usuário escolhe o provider, o modelo (de uma lista fixa por provider) e informa a API key.
+- A chave é validada ao salvar e nunca é exibida de novo: a UI mostra só os 4 últimos caracteres.
+
+---
+
+## 4. Arquitetura
+
+### Visão geral
+
+```
+Browser
+   │  HTTPS
+   ▼
+Caddy (reverse proxy, HTTPS automático) ──► web (Next.js)
+                                              │  rede interna
+                                              ▼
+                                            api (NestJS) ──► internet (LLM, LinkedIn, Gupy, páginas)
+                                              │  rede interna (internal: true)
+                                              ▼
+                                            postgres
+```
+
+### Decisões
+
+| Decisão | Escolha | Motivo |
+|---|---|---|
+| Frontend | Next.js (App Router) | Stack já dominada |
+| Backend | NestJS (Express) | Stack já dominada; integração do Better Auth não suporta Fastify bem |
+| Banco | PostgreSQL | Stack já dominada |
+| Organização | `web/` e `api/` totalmente separados, cada um com `package.json` e Dockerfile | Independência de deploy e de dependências |
+| Comunicação | **BFF**: browser só fala com o Next; route handlers repassam para o Nest | O Nest não fica exposto publicamente |
+| Schema compartilhado | Schema Zod do `JobData` **duplicado** no front | ~15 linhas; monorepo não compensa agora |
+
+### BFF (Backend for Frontend)
+
+- Um route handler catch-all no Next (`app/api/[...path]/route.ts`) repassa as requisições para `API_INTERNAL_URL` (ex: `http://api:3000`).
+- Ele repassa `cookie` na ida e `Set-Cookie` na volta, o que é essencial para a sessão do Better Auth.
+- Server Components buscam dados chamando o Nest direto pela URL interna, repassando o cookie de `cookies()`.
+- **Observação:** esconder o Nest reduz a superfície exposta, mas não substitui a autenticação. O guard do Nest continua sendo a proteção real.
+
+```ts
+// web/app/api/[...path]/route.ts
+const API = process.env.API_INTERNAL_URL;
+
+async function proxy(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
+  const { path } = await params;
+  const url = new URL(req.url);
+  const res = await fetch(`${API}/${path.join('/')}${url.search}`, {
+    method: req.method,
+    headers: {
+      cookie: req.headers.get('cookie') ?? '',
+      'content-type': req.headers.get('content-type') ?? '',
+    },
+    body: ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer(),
+  });
+  return new Response(res.body, { status: res.status, headers: res.headers });
+}
+
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as PUT, proxy as DELETE };
+```
+
+### Módulos do backend
+
+Organização **por feature**, não por camada:
+
+```
+api/src/
+  auth/            # Better Auth
+  applications/    # CRUD, listagem, transições de status, eventos
+  job-sources/     # fetchers por fonte + resolver
+  extraction/      # adapters de LLM + validação + factory
+  llm-settings/    # configuração de provider/modelo/chave por usuário
+  common/          # env validado, erros, filtros, utilitários (SSRF, crypto)
+```
+
+---
+
+## 5. Modelo de dados
+
+> SQL de referência, independente do ORM escolhido (ver [decisões em aberto](#14-decisões-em-aberto)).
+> As tabelas `user`, `session`, `account` e `verification` são geradas pelo CLI do Better Auth.
+
+### `applications`
+
+```sql
+create table applications (
+  id             serial primary key,
+  user_id        text not null references "user"(id),
+  source         text not null,          -- 'linkedin' | 'gupy' | 'other'
+  external_id    text not null,          -- ID na plataforma ou URL normalizada
+  url            text not null,          -- URL original colada
+  company        text not null,
+  title          text not null,
+  seniority      text,                   -- 'intern' | 'junior' | 'mid' | 'senior'
+  contract       text,                   -- 'clt' | 'pj' | 'internship' | ...
+  location       text,
+  remote         text,                   -- 'remote' | 'hybrid' | 'onsite'
+  stack          text[] not null default '{}',
+  deadline       date,
+  status         text not null default 'saved',
+  applied_at     date,
+  notes          text,
+  raw            jsonb,                  -- conteúdo bruto da fonte, para reprocessar
+  last_event_at  timestamptz not null default now(),
+  created_at     timestamptz not null default now(),
+  unique (user_id, source, external_id)
+);
+```
+
+- **Dedup** pelo trio `(user_id, source, external_id)`, não pela URL crua: a mesma vaga chega com URLs diferentes (`/jobs/view/123`, `?trackingId=...`, `?currentJobId=123`).
+- Para fontes sem ID, `external_id` = URL normalizada (sem query string, sem barra final, em minúsculas).
+- `last_event_at` é desnormalizado e atualizado **somente** pela `transition()`.
+
+### `events`
+
+```sql
+create type actor_type as enum ('user', 'llm', 'mcp', 'script', 'job');
+
+create table events (
+  id              serial primary key,
+  application_id  int not null references applications(id) on delete cascade,
+  from_status     text,
+  to_status       text not null,
+  actor_type      actor_type not null,
+  actor_name      text not null,          -- user id, nome da automação, script...
+  note            text,                   -- anotação legível para o usuário
+  metadata        jsonb,                  -- dados técnicos da automação
+  created_at      timestamptz not null default now()
+);
+
+create index on events (application_id, created_at desc);
+```
+
+- **`note`:** texto para humanos ("Entrevista marcada pra 05/12 com o gestor").
+- **`metadata`:** dados para máquinas (ID de mensagem para idempotência, modelo usado etc.).
+
+### `llm_settings`
+
+```sql
+create table llm_settings (
+  user_id        text primary key references "user"(id),
+  provider       text not null,           -- 'openai' | 'anthropic' | 'mock'
+  model          text not null,
+  api_key_enc    bytea not null,          -- iv + auth tag + ciphertext (AES-256-GCM)
+  api_key_last4  text not null,
+  updated_at     timestamptz not null default now()
+);
+```
+
+---
+
+## 6. API
+
+Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*`. Do ponto de vista do browser, todos ficam sob `/api/*` no domínio do Next.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `*` | `/auth/*` | Rotas do Better Auth |
+| `POST` | `/extract` | `{ url }` ou `{ text }` → `JobData` + `source` + `externalId`. **Não salva** |
+| `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
+| `GET` | `/applications` | Lista com `stale`/`expired` calculados. Query: `status`, `hideStale`, `deadlineWithin` |
+| `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status |
+| `GET` | `/applications/:id/events` | Timeline da candidatura (carregada ao expandir a linha) |
+| `POST` | `/applications/:id/transitions` | `{ to, note? }` → muda status via `transition()` |
+| `GET` | `/settings/llm` | Provider, modelo e `last4` (nunca a chave) |
+| `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar |
+| `GET` | `/settings/llm/models` | Lista fixa de modelos por provider |
+
+### Respostas de erro do `/extract`
+
+| Status | Quando | Ação no front |
+|---|---|---|
+| `409` | Vaga já salva | Avisar e mostrar link para a candidatura existente |
+| `422 { reason: 'blocked' }` | 429/403/999, authwall | Abrir textarea para colar o texto |
+| `422 { reason: 'empty' }` | Texto útil < ~300 caracteres (página em JS) | Abrir textarea para colar o texto |
+| `422 { reason: 'extraction_failed' }` | Zod falhou após os retries | Abrir formulário vazio para preencher manualmente |
+| `400` | URL inválida ou bloqueada pela proteção de SSRF | Mostrar erro |
+| `412` | LLM não configurada | Redirecionar para as configurações |
+
+---
+
+## 7. Importação de vagas
+
+> **Regra:** a extração é **sempre** feita pela LLM, por um caminho único, independentemente da fonte. Os fetchers só decidem **qual texto** vai para a LLM: dados estruturados da fonte (API da Gupy, JSON-LD, critérios do LinkedIn) nunca são salvos diretamente, apenas entram como contexto no prompt. Motivo: nenhuma fonte traz todos os campos do schema (stack e senioridade normalizada sempre dependem da descrição), então a LLM seria chamada de qualquer forma.
+
+### Fluxo
+
+```
+POST /extract { url }
+  1. Validar URL (Zod + proteção de SSRF)
+  2. resolver.resolve(url) → fetcher da fonte
+  3. externalId = fetcher.externalId(url)
+  4. Dedup por (user_id, source, externalId) → 409 se existir
+  5. text = fetcher.fetch(url)              → texto pronto para a LLM
+  6. extractor = llmFactory.forUser(userId)
+  7. data = extractor.extract(text)         → Zod + retries
+  8. return { data, source, externalId }
+
+POST /applications { ...dados revisados }
+  9. Salvar com status 'saved'
+ 10. transition() registra o evento inicial (actor_type 'user')
+```
+
+Com `{ text }` no lugar de `{ url }`, os passos 2–5 são pulados: `source = 'other'` e `externalId` vem da URL informada no formulário, se houver.
+
+### Fetchers
+
+Um fetcher **por arquivo**, todos no módulo `job-sources/`. Os fetchers só devolvem **texto**: a extração é sempre um caminho único.
+
+```
+api/src/job-sources/
+  job-source.port.ts
+  fetchers/
+    linkedin.fetcher.ts
+    generic.fetcher.ts      # fallback, aceita qualquer URL (último da lista)
+    gupy.fetcher.ts         # quando o primeiro link da Gupy aparecer
+  job-source.resolver.ts
+  job-sources.module.ts
+```
+
+```ts
+export interface JobSourceFetcher {
+  source: string;
+  canHandle(url: URL): boolean;
+  externalId(url: URL): string;
+  fetch(url: URL): Promise<string>;   // texto para a LLM
+}
+
+@Injectable()
+export class JobSourceResolver {
+  constructor(@Inject(JOB_FETCHERS) private fetchers: JobSourceFetcher[]) {}
+
+  resolve(url: URL): JobSourceFetcher {
+    return this.fetchers.find(f => f.canHandle(url))!;
+  }
+}
+```
+
+Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por último. Para adicionar uma fonte nova, basta criar um arquivo e registrar no array.
+
+#### LinkedIn
+
+- `canHandle`: hostname `linkedin.com`.
+- `externalId`: `job_id` de `/jobs/view/{id}` ou do parâmetro `?currentJobId={id}`.
+- `fetch`: `GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}` (endpoint público, sem login).
+  - Status diferente de 200, authwall ou HTML sem título → erro `blocked`.
+  - `cheerio`: extrai o topo (título, empresa, local), a lista de critérios (senioridade, tipo de contrato) e a descrição.
+- **Limitações:** endpoint não documentado, que pode mudar sem aviso; pode bloquear IPs de datacenter; os ToS proíbem acesso automatizado. Uso aceitável aqui por ser pessoal, um link por vez e acionado manualmente. **Nunca usar para crawling em massa.**
+
+#### Gupy (quando necessário)
+
+- `externalId`: ID da vaga extraído da URL.
+- `fetch`: API pública do portal (JSON, sem autenticação); converte os campos estruturados + descrição em texto de entrada para a LLM.
+
+#### Generic
+
+1. `fetch` com timeout (~10s), User-Agent de navegador e checagem de `content-type: text/html`.
+2. **JSON-LD primeiro:** procurar `<script type="application/ld+json">` com `@type: JobPosting`. Se achar, usar os campos dele (`title`, `hiringOrganization.name`, `jobLocation`, `employmentType`, `validThrough`, `description`) para montar o texto de entrada da LLM, no formato "Dados da fonte + Descrição". O JSON-LD só melhora a entrada; não substitui a LLM.
+3. **Sem JSON-LD, limpar o HTML** para obter o texto de entrada: `@mozilla/readability` + `jsdom`; fallback com `cheerio`, removendo `script, style, nav, header, footer` e pegando o texto de `main`/`article`/`body`.
+4. **Truncar** em ~15–20 mil caracteres.
+5. **Menos de ~300 caracteres úteis** → erro `empty`: provavelmente a página renderiza via JS. Sem Playwright no MVP; se um site específico exigir texto manual com frequência, criar um fetcher dedicado para ele.
+
+### Formato do texto enviado à LLM
+
+Campos estruturados da fonte (quando houver) + descrição:
+
+```
+Dados da fonte:
+- título: Estágio em Desenvolvimento de Software
+- empresa: PRIO
+- cidade: Rio de Janeiro
+- modelo: hybrid
+- tipo: internship
+
+Descrição:
+Buscamos estudante de Computação... Node.js, TypeScript, PostgreSQL...
+```
+
+A LLM copia o que já veio pronto, normaliza o necessário ("Analista Jr. II" → `junior`, "Híbrido" → `hybrid`) e extrai da descrição o que falta (stack, senioridade).
+
+---
+
+## 8. Extração com LLM
+
+### Contrato
+
+```ts
+// extraction/job-data.schema.ts (duplicado no front)
+export const JobData = z.object({
+  company: z.string(),
+  title: z.string(),
+  seniority: z.enum(['intern', 'junior', 'mid', 'senior']).nullable(),
+  contract: z.enum(['clt', 'pj', 'internship', 'temporary', 'other']).nullable(),
+  location: z.string().nullable(),
+  remote: z.enum(['remote', 'hybrid', 'onsite']).nullable(),
+  stack: z.array(z.string()),
+  deadline: z.string().date().nullable(),
+});
+export type JobData = z.infer<typeof JobData>;
+```
+
+### Padrão: Ports and Adapters
+
+- **Port:** `LlmJobAdapter`. O adapter é "burro": só chama o provider e devolve o JSON cru.
+- **Adapters:** um arquivo por provider. Recebem `{ model, apiKey }` no construtor.
+- **`ValidatedJobExtractor`:** embrulha qualquer adapter e centraliza a validação Zod + retries.
+- **`LlmAdapterFactory`:** monta o extractor **em tempo de execução** a partir das configurações do usuário.
+
+```
+api/src/extraction/
+  job-data.schema.ts
+  llm-job-adapter.port.ts
+  adapters/
+    openai.adapter.ts
+    anthropic.adapter.ts
+    mock.adapter.ts
+  validated-extractor.ts
+  llm-adapter.factory.ts
+  extraction.module.ts
+```
+
+```ts
+export interface LlmJobAdapter {
+  extractRaw(text: string, feedback?: string): Promise<unknown>;
+}
+
+export class ValidatedJobExtractor implements JobExtractor {
+  constructor(private adapter: LlmJobAdapter, private maxRetries = 2) {}
+
+  async extract(text: string): Promise<JobData> {
+    let feedback: string | undefined;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const raw = await this.adapter.extractRaw(text, feedback);
+      const result = JobData.safeParse(raw);
+      if (result.success) return result.data;
+      feedback = result.error.issues
+        .map(i => `${i.path.join('.')}: ${i.message}`)
+        .join('\n');
+    }
+    throw new ExtractionFailedError(text, feedback);
+  }
+}
+
+const ADAPTERS: Record<Provider, new (cfg: LlmConfig) => LlmJobAdapter> = {
+  openai: OpenAIAdapter,
+  anthropic: AnthropicAdapter,
+  mock: MockAdapter,
+};
+
+@Injectable()
+export class LlmAdapterFactory {
+  constructor(private settings: LlmSettingsService) {}
+
+  async forUser(userId: string): Promise<JobExtractor> {
+    const { provider, model, apiKey } = await this.settings.getDecrypted(userId);
+    return new ValidatedJobExtractor(new ADAPTERS[provider]({ model, apiKey }));
+  }
+}
+```
+
+### Decisões
+
+- **Sem temperatura fixa em 0.** A consistência vem do contrato: Zod na saída + enums fechados + structured output (JSON schema).
+- **Até 2 retries**, mandando os erros do Zod como feedback no prompt da próxima tentativa.
+- **A interface garante o mesmo contrato, não a mesma saída.** Modelos diferentes podem extrair valores ligeiramente diferentes; o formulário de revisão absorve isso.
+- **Opcional:** usar o Vercel AI SDK (`generateObject` com schema Zod) *dentro* de um adapter, mantendo a interface própria por cima.
+- **Sem fila:** a extração é síncrona, com loading state no front.
+
+### Configuração de LLM por usuário
+
+- Provider e modelo escolhidos na UI; a lista de modelos é **fixa no código** (2–3 por provider).
+- **API key criptografada** com AES-256-GCM (`crypto` nativo do Node). A chave mestra fica **apenas no env do `api`**. IV + auth tag são salvos junto com o ciphertext.
+- A chave **nunca volta para o front**; a UI mostra só o `last4`.
+- **Validação ao salvar:** uma chamada barata ao provider (ex: listar modelos). Se der 401, retorna erro na hora.
+- Nunca logar a chave nem o objeto de configuração inteiro.
+- Recomendado: configurar um limite de gasto na chave, no painel do provider.
+
+---
+
+## 9. Status e histórico
+
+### Status
+
+| Status | Significado |
+|---|---|
+| `saved` | Vaga salva, ainda não aplicada |
+| `applied` | Candidatura enviada |
+| `in_process` | Em alguma etapa do processo seletivo |
+| `interview` | Entrevista marcada ou realizada |
+| `offer` | Proposta recebida |
+| `rejected` | Reprovado ou processo encerrado |
+
+Sinalizações **derivadas** (não são status, são calculadas na consulta): `stale` e `expired` (ver [RF08](#rf08--candidaturas-paradas)).
+
+### Transições permitidas
+
+```ts
+const TRANSITIONS: Record<Status, Status[]> = {
+  saved:      ['applied', 'rejected'],
+  applied:    ['in_process', 'interview', 'offer', 'rejected'],
+  in_process: ['interview', 'offer', 'rejected'],
+  interview:  ['in_process', 'interview', 'offer', 'rejected'],
+  offer:      ['rejected'],
+  rejected:   ['in_process'],   // empresa retomou o contato
+};
+```
+
+### `transition()`
+
+**Única** porta de entrada para mudar status. Tanto a UI quanto automações futuras passam por ela.
+
+```ts
+type Actor = { type: ActorType; name: string };
+
+transition(
+  appId: number,
+  to: Status,
+  actor: Actor,
+  opts?: { note?: string; metadata?: object },
+): Promise<Event>
+```
+
+Responsabilidades (numa transação):
+1. Validar a transição contra `TRANSITIONS`.
+2. **Proteger decisões manuais:** um ator que não seja `user` não pode tirar uma candidatura de `rejected` ou `offer` se esse status foi definido pelo usuário. Essa mudança exige confirmação humana.
+3. Atualizar `applications.status` e `last_event_at` (e `applied_at`, ao entrar em `applied`).
+4. Inserir o registro em `events` com ator, nota e metadata.
+
+### Atores
+
+| `actor_type` | Exemplo de `actor_name` | Uso |
+|---|---|---|
+| `user` | id do usuário | Mudanças pela UI (único ator no MVP) |
+| `llm` | nome da automação | Classificadores futuros |
+| `mcp` | nome do servidor/ferramenta | Integrações via MCP |
+| `script` | nome do script | Scripts pontuais |
+| `job` | nome do job agendado | Rotinas agendadas |
+
+### Cálculo de `stale` / `expired`
+
+```ts
+const STALE_AFTER_DAYS: Partial<Record<Status, number>> = {
+  applied: 30,
+  in_process: 21,
+  interview: 14,
+};
+```
+
+O service monta o `case`/`where` a partir desse mapa e devolve `stale: boolean` e `expired: boolean` em cada candidatura:
+- `stale` = `last_event_at < now() - limite[status]`
+- `expired` = `status = 'saved' and deadline < current_date`
+
+---
+
+## 10. Frontend
+
+### Telas
+
+| Rota | Conteúdo |
+|---|---|
+| `/login` | Login com email e senha |
+| `/` | Lista de candidaturas + botão "Importar vaga" |
+| `/import` | Input de link → formulário de revisão → salvar |
+| `/settings` | Provider, modelo e API key da LLM |
+
+### Lista de candidaturas
+
+- **TanStack Table** + **shadcn/ui**.
+- Colunas: empresa, cargo, status (badge colorido), prazo, modelo de trabalho, última atualização. Badges extras para `stale` ("sem resposta") e `expired`.
+- **Linha expansível** (`getRowCanExpand` + `<tr>` extra com `colSpan`), com layout livre:
+  - Esquerda: detalhes (stack, contrato, local, link da vaga, notas) + ação de mudar status com campo de anotação.
+  - Direita: timeline vertical do histórico.
+- Os eventos são carregados **só ao expandir** a linha (`GET /applications/:id/events`).
+- **Mobile:** abaixo de um breakpoint, as linhas viram cards. Ao expandir, detalhes e timeline aparecem empilhados.
+
+### Timeline
+
+```
+● Entrevista                    há 2 dias
+  👤 Você
+  "Marcada pra 05/12 com o gestor"
+
+● Em processo                   há 9 dias
+  🤖 nome-da-automação
+  "Avançou pra etapa de testes"
+
+● Aplicada                      há 15 dias
+  👤 Você
+```
+
+- Status, tempo relativo (data exata no hover), ícone por `actor_type` (pessoa vs. robô), nome do ator e nota.
+- `metadata` não aparece por padrão; opcionalmente, um "ver detalhes" mostra o JSON.
+
+### Importação
+
+- Formulário com `react-hook-form` + `zodResolver(JobData)`.
+- Loading state no botão durante a extração.
+- Comportamento por resposta do `/extract`: ver a [tabela de erros](#respostas-de-erro-do-extract).
+
+---
+
+## 11. Autenticação
+
+- **Better Auth** montado **no Nest**, como fonte única de sessão. No Next, apenas o client (`better-auth/react`).
+- Integração: `@thallesp/nestjs-better-auth` (mantida pela comunidade).
+- Somente **email + senha** no MVP (sem OAuth, 2FA ou organizations).
+- Configuração obrigatória:
+  - **Express** como adapter HTTP (o suporte a Fastify é beta).
+  - **Body parser desabilitado** no `main.ts`, conforme a documentação da integração.
+  - **Guard global** ativo (todas as rotas protegidas por padrão).
+  - `baseURL` e `trustedOrigins` apontando para o **domínio público do Next**, não para `http://api:3000`.
+- Rotas `/auth/*` passam pelo mesmo proxy BFF; o repasse de `cookie`/`Set-Cookie` é essencial.
+- `applications.user_id` e `llm_settings.user_id` referenciam a tabela `user` do Better Auth.
+
+---
+
+## 12. Padrões de código
+
+### Fazer
+
+- **Módulos por feature**, não por camada.
+- **Controller fino, lógica no service.**
+- **Zod em todas as fronteiras:** saída da LLM, body das rotas e **variáveis de ambiente** (validadas na inicialização; o app não sobe se faltar algo).
+- **`transition()` como ponto único** de mudança de status.
+- **Erros tipados do domínio** (`ExtractionFailedError`, `SourceBlockedError`, `InvalidTransitionError`...) + um exception filter que traduz para HTTP.
+- **Ports só onde há troca real de implementação:** adapters de LLM e fetchers de fonte.
+- **Um arquivo por adapter/fetcher.**
+- **ESLint + Prettier** desde o primeiro commit; TypeScript com `strict: true`.
+
+### Idioma
+
+| O quê | Idioma |
+|---|---|
+| Código (nomes de variáveis, funções, classes, arquivos, pastas) | Inglês |
+| Banco (tabelas, colunas, valores de enum) | Inglês |
+| Mensagens de commit, nomes de branch, comentários no código | Inglês |
+| Mensagens de log e erros internos | Inglês |
+| Conteúdo do site (textos, labels, botões, mensagens de erro exibidas) | Português |
+| Notas geradas por automações em `events.note` | Português (são lidas pelo usuário) |
+
+- **Valores de enum ficam em inglês** no código e no banco (`hybrid`, `intern`, `in_process`). A tradução para exibição fica num mapa de labels no front:
+
+```ts
+// web/lib/labels.ts
+export const STATUS_LABEL: Record<Status, string> = {
+  saved: 'Salva',
+  applied: 'Aplicada',
+  in_process: 'Em processo',
+  interview: 'Entrevista',
+  offer: 'Proposta',
+  rejected: 'Reprovada',
+};
+
+export const REMOTE_LABEL: Record<Remote, string> = {
+  remote: 'Remoto',
+  hybrid: 'Híbrido',
+  onsite: 'Presencial',
+};
+```
+
+- O backend retorna **códigos de erro** (`reason: 'blocked'`); o front traduz para a mensagem em português. O Nest nunca monta texto voltado ao usuário, exceto as notas em `events.note`.
+- Sem biblioteca de i18n no MVP: o site é só em português, então os mapas de labels bastam.
+- **Commits:** em inglês, no padrão Conventional Commits (`feat: add linkedin fetcher`, `fix: handle authwall response`).
+
+### Evitar
+
+- Repository pattern por cima do ORM.
+- CQRS, event sourcing, DDD com aggregates (a tabela `events` já dá o histórico).
+- Interface para tudo (`ApplicationsService` não precisa de `IApplicationsService`).
+- Um `LlmService` genérico: cada uso de LLM tem sua própria interface pequena.
+
+> **Critério:** só criar abstração quando houver mais de uma implementação real ou quando a lógica precisar ficar centralizada.
+
+---
+
+## 13. Infraestrutura e segurança
+
+### Docker Compose
+
+```yaml
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks: [edge]
+
+  web:                      # Next.js
+    build: ./web
+    user: node
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    env_file: .env.web      # só API_INTERNAL_URL e afins
+    networks: [edge, app]
+
+  api:                      # NestJS
+    build: ./api
+    user: node
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    env_file: .env.api      # DATABASE_URL, chave mestra de criptografia, secret do Better Auth
+    networks: [app, egress, db]
+
+  postgres:
+    image: postgres:17-alpine
+    env_file: .env.db
+    volumes: [pg_data:/var/lib/postgresql/data]
+    networks: [db]
+
+networks:
+  edge:                     # caddy ↔ web
+  app:                      # web ↔ api
+    internal: true
+  egress:                   # saída da api para a internet (LLM, fontes de vaga)
+  db:                       # api ↔ postgres, sem internet
+    internal: true
+
+volumes:
+  caddy_data:
+  pg_data:
+```
+
+- **Só o Caddy publica portas.** O Caddyfile roteia **tudo** para `web:3000`; o `api` não tem rota no proxy.
+- O `api` não fica na rede `edge`: só o `web` o alcança. A saída para a internet é pela rede `egress`.
+- **`.env` separado por serviço:** o `web` não recebe credenciais do banco nem a chave mestra.
+
+### Containers
+
+- Imagem base **fixa numa versão corrigida do Node**, com rebuild periódico (Renovate/Dependabot para a imagem base). Atualizar dependências não substitui atualizar o runtime.
+- Contexto: a Node2Shell (CVE-2026-111497, RCE no decoder Brotli do Node, corrigida em 22.23.4 / 24.22.1 / 26.12.1) é diretamente relevante, porque o fetcher genérico baixa e descomprime respostas de URLs arbitrárias.
+- `USER node` (não root), `read_only: true`, `cap_drop: [ALL]`, sem `--privileged`, **nunca montar `docker.sock`**, sem bind mounts de pastas do host.
+- **Modelo de ameaça aceito:** o container protege a VPS e as outras aplicações; ele **não** protege o próprio app e o que ele alcança (env, banco, chaves). Por isso, credenciais com escopo mínimo são tão importantes quanto o container. O risco residual de escape via falha de kernel é aceito, com o kernel da VPS mantido atualizado.
+
+### Aplicação
+
+- **Proteção de SSRF** antes de qualquer fetch de URL: resolver o DNS e bloquear IPs privados, de loopback, link-local e de metadata (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`). Aceitar apenas `http`/`https`.
+- Timeout e limite de tamanho de resposta nos fetches.
+- Usuário do Postgres com permissão **só no schema do app** (não superuser).
+- API keys de LLM criptografadas no banco (ver [seção 8](#configuração-de-llm-por-usuário)).
+
+### VPS
+
+- SSH somente por chave; login de root desabilitado.
+- Firewall (`ufw`) liberando apenas 22, 80 e 443.
+- Updates automáticos de segurança do SO (`unattended-upgrades`).
+- Serviços do host escutando apenas em `127.0.0.1`.
+- **Backup:** cron no host com `docker compose exec postgres pg_dump` enviando o arquivo **para fora da VPS**.
+
+---
+
+## 14. Decisões em aberto
+
+| Tema | Opções | Consideração |
+|---|---|---|
+| **ORM** | Prisma ou Drizzle | Ambos têm adapter oficial do Better Auth. Prisma: DX mais polida, migrations maduras (atenção às mudanças do Prisma 7). Drizzle: mais leve, schema em TS, sem etapa de `generate`, queries próximas de SQL. Critério: usar o que já se conhece melhor |
+| **Uso** | Só o dono ou multiusuário | O schema já tem `user_id`. Se for só pessoal, o Better Auth poderia ser substituído por uma senha única via middleware; se for portfólio ou para outras pessoas, manter o Better Auth |
+
+---
+
+## 15. Futuro (fora do MVP)
+
+- **Atualização de status por e-mail:** implementação ainda não decidida. O modelo de atores em `events` e a proteção de decisões manuais na `transition()` já estão prontos para recebê-la.
+- **Fetcher da Gupy** (quando aparecer o primeiro link).
+- **Fetchers dedicados** para sites que exigem texto manual com frequência (ex: Workday, que tem um endpoint JSON por trás).
+- **Kanban** por status.
+- **Métricas** (taxa de resposta, tempo médio por etapa), o que pode exigir migrar o `stale` calculado para um status real `ghosted` via job.
+- **Agregação automática** de vagas a partir de ATSs públicos (Gupy, Greenhouse, Lever), com digest diário.
