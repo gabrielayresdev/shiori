@@ -71,8 +71,9 @@ export class SourceUnreachableError extends DomainError {
   readonly reason = 'unreachable';
 }
 
-// The LLM output failed validation after every retry. The message holds only
-// the attempt count and the failing paths, never the job text or the output.
+// The LLM output failed validation after every retry, or the provider refused
+// the text. The message holds only the attempt count and the failing paths or
+// block reason, never the job text or the output.
 // `details.text` returns the job text to its owner, so the manual form can
 // still save it.
 export class ExtractionFailedError extends DomainError {

@@ -46,13 +46,19 @@ function markLineBreaks($: CheerioAPI) {
   $(BLOCK_ELEMENTS).before('\n').after('\n');
 }
 
-function cleanLines(text: string): string {
+// Collapses spaces and drops empty lines. A page drops every repeated line
+// (menus, cards, banners); a description only consecutive ones, since the same
+// item can rightly appear under two sections.
+function cleanLines(text: string, dedupe: 'all' | 'consecutive' = 'all'): string {
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const line of text.split('\n')) {
     const clean = line.replace(/\s+/g, ' ').trim();
-    if (!clean || seen.has(clean)) continue;
-    seen.add(clean);
+    if (!clean || clean === lines.at(-1)) continue;
+    if (dedupe === 'all') {
+      if (seen.has(clean)) continue;
+      seen.add(clean);
+    }
     lines.push(clean);
   }
   return lines.join('\n');
@@ -66,7 +72,7 @@ export function fragmentToText(html: string): string {
   // Parsed as a fragment: a stray closing tag can't cut the description short.
   const $ = load(source, null, false);
   markLineBreaks($);
-  return cleanLines($.root().text());
+  return cleanLines($.root().text(), 'consecutive');
 }
 
 export function buildSourceText(fields: SourceField[], description: string): string {

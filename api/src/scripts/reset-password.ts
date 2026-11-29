@@ -2,6 +2,7 @@
 // Usage: npm run reset-password -- <email>   (prod: node dist/scripts/reset-password.js <email>)
 // The new password is read from stdin so it never lands in the shell history.
 import { createInterface } from 'node:readline/promises';
+import { Writable } from 'node:stream';
 import { auth } from '../auth/auth.js';
 import { prisma } from '../common/prisma/prisma.client.js';
 
@@ -12,13 +13,17 @@ async function readPassword(prompt: string): Promise<string> {
     for await (const chunk of process.stdin) input += String(chunk);
     return input.split(/\r?\n/)[0] ?? '';
   }
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  // Hide the typed characters: print the prompt once, then swallow the echo.
-  const output = rl as unknown as { _writeToOutput: (s: string) => void };
-  output._writeToOutput = (s: string) => {
-    if (s.startsWith(prompt)) process.stdout.write(prompt);
-  };
-  const answer = await rl.question(prompt);
+  // Hide the typed characters: readline echoes through its output stream, so it
+  // gets one that discards everything; the prompt is printed directly.
+  const muted = new Writable({ write: (_chunk, _encoding, callback) => callback() });
+  const rl = createInterface({ input: process.stdin, output: muted, terminal: true });
+  rl.on('SIGINT', () => {
+    rl.close();
+    process.stdout.write('\n');
+    process.exit(130);
+  });
+  process.stdout.write(prompt);
+  const answer = await rl.question('');
   rl.close();
   process.stdout.write('\n');
   return answer;

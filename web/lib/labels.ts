@@ -11,6 +11,7 @@ export const AUTH_ERROR_LABEL: Record<string, string> = {
   PASSWORD_TOO_LONG: 'A senha é longa demais.',
   INVALID_EMAIL: 'Email inválido.',
   UPSTREAM_UNAVAILABLE: 'O servidor está indisponível. Tente de novo em instantes.',
+  PAYLOAD_TOO_LARGE: 'O conteúdo enviado é grande demais.',
 };
 
 const TOO_MANY_REQUESTS = 'Muitas tentativas. Aguarde um minuto e tente de novo.';
@@ -33,6 +34,7 @@ export const LLM_SETTINGS_ERROR_LABEL: Record<string, string> = {
   api_key_required: 'Informe a chave de API.',
   invalid_body: 'Dados inválidos. Confira os campos.',
   UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
 };
 
 const GENERIC_SAVE_ERROR = 'Não foi possível salvar. Tente de novo.';
@@ -90,6 +92,7 @@ export const EXTRACT_ERROR_LABEL: Record<string, string> = {
   llm_unavailable: 'O provedor de LLM não respondeu. Tente de novo em instantes.',
   invalid_body: 'Dados inválidos. Confira os campos.',
   UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
 };
 
 const GENERIC_EXTRACT_ERROR = 'Não foi possível concluir. Tente de novo.';
