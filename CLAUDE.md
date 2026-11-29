@@ -77,7 +77,7 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 **`stale` and `expired` are computed at query time** from `STALE_AFTER_DAYS` and `deadline`. They are never stored and never become statuses.
 
-**Dedup** uses `(user_id, source, external_id)`, never the raw URL. When a source has no ID, `external_id` is the normalized URL (`job-sources/normalize-url.ts`: lowercase host without `www.`, path as is, no trailing slash, no scheme or fragment, only tracking params removed and the rest sorted), computed from the pasted URL, not the final one after redirects. `POST /applications` recomputes `source`/`external_id` from the URL and ignores the client.
+**Dedup** uses `(user_id, source, external_id)`, never the raw URL. When a source has no ID, `external_id` is the normalized URL (`job-sources/normalize-url.ts`: lowercase host without `www.`, path as is, no trailing slash, no scheme, no fragment unless it is a hash route (`#/…`, `#!/…`), only tracking params removed and the rest sorted), computed from the pasted URL, not the final one after redirects. `POST /applications` recomputes `source`/`external_id` from the URL and ignores the client.
 
 ## Security requirements
 

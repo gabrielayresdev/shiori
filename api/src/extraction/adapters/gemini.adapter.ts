@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { InvalidApiKeyError, LlmUnavailableError } from '../../common/errors.js';
+import {
+  InvalidApiKeyError,
+  LlmConfigInvalidError,
+  LlmUnavailableError,
+} from '../../common/errors.js';
 import { JobDataSchema } from '../job-data.schema.js';
 import {
   type LlmConfig,
@@ -28,7 +32,8 @@ export class GeminiAdapter implements LlmJobAdapter {
 
   async extractRaw(text: string, feedback?: string): Promise<unknown> {
     const started = Date.now();
-    const today = new Date().toISOString().slice(0, 10);
+    // The users are in Brazil: "amanhã" must resolve against their date, not UTC's.
+    const today = saoPauloDate(new Date());
     let res: Response;
     try {
       res = await fetch(
@@ -70,6 +75,12 @@ export class GeminiAdapter implements LlmJobAdapter {
           error.success &&
           !!error.data.error.details?.some((detail) => detail.reason?.startsWith('API_KEY_')));
       if (keyRejected) throw new InvalidApiKeyError();
+      // A retired model or a project the provider won't serve (region, billing):
+      // retrying won't help. INVALID_ARGUMENT stays llm_unavailable: it can be
+      // our own request's fault, which the settings can't fix.
+      if (res.status === 404 || status === 'FAILED_PRECONDITION') {
+        throw new LlmConfigInvalidError(`gemini status ${res.status}`);
+      }
       throw new LlmUnavailableError(`gemini status ${res.status}`);
     }
 
@@ -93,6 +104,19 @@ export class GeminiAdapter implements LlmJobAdapter {
       throw new MalformedLlmOutputError('output is not valid JSON');
     }
   }
+}
+
+// YYYY-MM-DD in America/Sao_Paulo, built from parts so it doesn't depend on a
+// locale's format.
+function saoPauloDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 const GeminiErrorSchema = z.object({

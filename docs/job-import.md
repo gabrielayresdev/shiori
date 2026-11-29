@@ -159,6 +159,7 @@ model Event {
 | `422` | `{ reason: 'unreachable' }` | DNS, timeout, 5xx, não-HTML, > 3 MB, redirects demais | Textarea |
 | `422` | `{ reason: 'extraction_failed' }` | Zod falhou após 2 retries | Formulário vazio com a URL |
 | `422` | `{ reason: 'invalid_api_key' }` | Provider recusou a chave salva | Aviso + link para `/settings` |
+| `422` | `{ reason: 'llm_config_invalid' }` | Provider recusou o modelo ou o projeto (404, `FAILED_PRECONDITION`) | Aviso + link para `/settings` |
 | `502` | `{ reason: 'llm_unavailable' }` | 429/5xx/timeout do provider | Mensagem "tente de novo" |
 
 O `DomainErrorFilter` hoje só serializa `reason`. Ele passa a incluir um campo opcional `details` do erro (usado pelo `applicationId` do 409), sem mudar o contrato dos erros existentes.
@@ -264,7 +265,7 @@ O `JobSourceResolver` também é usado pelo `POST /applications`, para recalcula
 **`externalId` (`normalize-url.ts`, D6):**
 1. Host em minúsculas, sem `www.` inicial; sem porta padrão.
 2. Path como veio, sem barra final (exceto `/`).
-3. Sem `#fragmento`.
+3. Sem `#fragmento`, exceto quando é rota de SPA (`#/…` ou `#!/…`): senão todas as vagas de um board com rotas por hash teriam o mesmo id. A query dentro da rota (`#/vaga/123?utm_source=x`) passa pela mesma limpeza. Candidaturas salvas antes dessa regra têm o id sem o fragmento.
 4. Remover parâmetros de rastreamento: `utm_*`, `gclid`, `gclsrc`, `dclid`, `fbclid`, `msclkid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi`, `ref`, `referrer`, `source`, `src`, `trk`, `trkInfo`, `trackingId`, `refId`, `jobBoardSource`, `origin`, `lang`, `locale`. A comparação de nome ignora maiúsculas.
 5. Ordenar os parâmetros que sobram.
 6. Resultado: `host + path + (query ? '?' + query : '')`, sem esquema (http e https da mesma página são a mesma vaga).
@@ -274,7 +275,7 @@ O `JobSourceResolver` também é usado pelo `POST /applications`, para recalcula
 2. Mapear status: 401/403/429/999 → `blocked`; 404/410 → `not_found`; outros ≥ 400 → `unreachable`. Status 200 com `cf-mitigated: challenge`, ou `<title>` "Just a moment..." / "Attention Required!" → `blocked`.
 3. `htmlToText(html)`:
    1. **JSON-LD:** procurar `JobPosting` em todos os `<script type="application/ld+json">`, inclusive dentro de arrays e `@graph`; ignorar JSON inválido. Se achar, montar o bloco "Dados da fonte": `título`, `empresa` (`hiringOrganization.name` ou string), `local` (cada `jobLocation.address`: cidade, estado, país), `tipo de local` (`jobLocationType`), `contrato` (`employmentType`), `publicada em` (`datePosted`), `válida até` (`validThrough`). A `description` (HTML) é convertida em texto pela mesma rotina do item 3.2.
-   2. **Página**, quando não há JSON-LD ou quando a descrição dele tem < 300 caracteres: raiz = primeiro `main`, senão `article`, senão `body`. Remover `script, style, noscript, template, svg, iframe, nav, header, footer, aside, form, button, dialog, [hidden], [aria-hidden="true"], [role=navigation], [role=banner], [role=contentinfo], [role=dialog]`. Quebrar linha antes e depois de cada bloco (`p, li, h1–h6, br, div, section, tr, dt, dd`), colapsar espaços e **descartar linhas repetidas**. Sem JSON-LD, o `<title>` entra como `título da página` em "Dados da fonte".
+   2. **Página**, quando não há JSON-LD ou quando a descrição dele tem < 300 caracteres: raiz = o `main` ou `article` com mais texto, se tiver ≥ 300 caracteres, senão `body` (o primeiro `article` pode ser um card de vagas relacionadas). Remover `script, style, noscript, template, svg, iframe, nav, header, footer, aside, [role=search], select, textarea, input (não `form`: páginas ASP.NET WebForms envolvem o corpo inteiro num), button, dialog, [hidden], [aria-hidden="true"], [role=navigation], [role=banner], [role=contentinfo], [role=dialog]`. Quebrar linha antes e depois de cada bloco (`p, li, h1–h6, br, div, section, tr, dt, dd`), colapsar espaços e **descartar linhas repetidas**. Sem JSON-LD, o `<title>` entra como `título da página` em "Dados da fonte".
    3. Montar `"Dados da fonte:\n- …\n\nDescrição:\n…"` (formato do PRD §7) e truncar em **20.000** caracteres.
    4. Descrição < **300** caracteres → `SourceEmptyError` (`empty`).
 4. Log: host, caminho usado (`json-ld`, `json-ld+main`, `main`, `article`, `body`) e tamanho do texto. É o dado para decidir se o Readability volta a ser considerado (§10).
@@ -307,7 +308,7 @@ Sem id → `InvalidUrlError` (400): um link do LinkedIn sem vaga (perfil, empres
    - critérios: cada `.description__job-criteria-item` → `.description__job-criteria-subheader` (rótulo) + `.description__job-criteria-text` (valor). Exemplos: "Seniority level", "Employment type", "Job function", "Industries".
    - descrição: `.show-more-less-html__markup`, senão `.description__text`.
 4. Sem título ou com authwall no HTML → `blocked`.
-5. Montar "Dados da fonte" (título, empresa, local, cada critério como `- <rótulo>: <valor>`) + "Descrição" (mesma conversão de HTML para texto do generic), e truncar em 20k. Descrição < 300 caracteres → `empty`.
+5. Montar "Dados da fonte" (título, empresa, local, cada critério como `- <rótulo>: <valor>`) + "Descrição" (mesma conversão de HTML para texto do generic), e truncar em 20k. Descrição < 50 caracteres → `empty` (o título já provou que é uma vaga real; o mínimo de 300 é para páginas em JS).
 
 As limitações do PRD continuam valendo: endpoint não documentado, um link por vez, acionado manualmente, nunca para crawling.
 

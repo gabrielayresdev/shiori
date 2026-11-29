@@ -86,6 +86,12 @@ export class ExtractionFailedError extends DomainError {
   }
 }
 
+// The provider refused the saved model or project (404, FAILED_PRECONDITION).
+export class LlmConfigInvalidError extends DomainError {
+  readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
+  readonly reason = 'llm_config_invalid';
+}
+
 // 429/5xx/timeout/network error from the LLM provider during extraction.
 export class LlmUnavailableError extends DomainError {
   readonly status = HttpStatus.BAD_GATEWAY;

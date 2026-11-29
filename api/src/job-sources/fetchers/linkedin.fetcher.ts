@@ -3,18 +3,15 @@ import { load } from 'cheerio';
 import {
   InvalidUrlError,
   SourceBlockedError,
+  SourceEmptyError,
   SourceNotFoundError,
   SourceUnreachableError,
 } from '../../common/errors.js';
 import { safeFetch } from '../../common/safe-fetch.js';
-import {
-  assertEnoughText,
-  buildSourceText,
-  fragmentToText,
-  type SourceField,
-} from '../html-to-text.js';
+import { buildSourceText, fragmentToText, type SourceField } from '../html-to-text.js';
 import type { JobSourceFetcher } from '../job-source.port.js';
 
+const MIN_LINKEDIN_DESCRIPTION = 50;
 const VIEW_PATH = /\/jobs\/view\/(?:[^/]*-)?(\d+)/;
 
 // Uses LinkedIn's public guest endpoint for one job at a time, triggered by
@@ -68,7 +65,12 @@ export class LinkedinFetcher implements JobSourceFetcher {
     const descriptionHtml =
       $('.show-more-less-html__markup').first().html() ?? $('.description__text').first().html();
     const description = fragmentToText(descriptionHtml ?? '');
-    assertEnoughText(description);
+    // The title parsed, so this is a real posting: a short description is still
+    // content (the 300-char minimum is for pages rendered by JavaScript), but a
+    // stub like "Sobre a vaga" is not.
+    if (description.length < MIN_LINKEDIN_DESCRIPTION) {
+      throw new SourceEmptyError(`description has ${description.length} chars`);
+    }
 
     const result = buildSourceText(fields, description);
     this.logger.log(`job ${id}: ${result.length} chars`);

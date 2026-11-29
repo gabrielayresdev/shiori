@@ -226,7 +226,7 @@ create table applications (
 ```
 
 - **Dedup** pelo trio `(user_id, source, external_id)`, não pela URL crua: a mesma vaga chega com URLs diferentes (`/jobs/view/123`, `?trackingId=...`, `?currentJobId=123`).
-- Para fontes sem ID, `external_id` = URL normalizada: host em minúsculas e sem `www.`, path como veio (há IDs que diferenciam maiúsculas) e sem barra final, sem `#fragmento`, sem esquema, removendo **só os parâmetros de rastreamento** (`utm_*`, `gclid`, `fbclid`, `trackingId`, `ref`...) e ordenando os restantes. Sites que identificam a vaga pela query (`?id=1`) gerariam um 409 falso se a query inteira fosse removida.
+- Para fontes sem ID, `external_id` = URL normalizada: host em minúsculas e sem `www.`, path como veio (há IDs que diferenciam maiúsculas) e sem barra final, sem `#fragmento` (exceto rotas de SPA como `#/vaga/123`), sem esquema, removendo **só os parâmetros de rastreamento** (`utm_*`, `gclid`, `fbclid`, `trackingId`, `ref`...) e ordenando os restantes. Sites que identificam a vaga pela query (`?id=1`) gerariam um 409 falso se a query inteira fosse removida.
 - `external_id` é calculado a partir da **URL colada**, não da URL final após redirects: é determinístico e permite checar a dedup antes do fetch.
 - `last_event_at` é desnormalizado e atualizado **somente** pela `transition()`.
 
@@ -298,6 +298,7 @@ Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: '
 | `422 { reason: 'unreachable' }` | DNS, timeout, 5xx, não-HTML, > 3 MB, redirects demais | Abrir textarea para colar o texto |
 | `422 { reason: 'extraction_failed', text }` | Zod falhou após os retries; `text` é o texto da vaga, salvo junto no preenchimento manual | Abrir formulário vazio para preencher manualmente |
 | `422 { reason: 'invalid_api_key' }` | O provider recusou a chave salva | Avisar e mostrar link para as configurações |
+| `422 { reason: 'llm_config_invalid' }` | O provider recusou o modelo ou o projeto (404, `FAILED_PRECONDITION`) | Avisar e mostrar link para as configurações |
 | `502 { reason: 'llm_unavailable' }` | 429/5xx/timeout do provider | Mostrar "tente de novo" |
 | `400 { reason: 'invalid_url' }` | URL inválida, bloqueada pela proteção de SSRF, ou link do LinkedIn sem id de vaga | Mostrar erro |
 | `412 { reason: 'llm_not_configured' }` | LLM não configurada (ou chave ilegível) | Avisar e mostrar link para as configurações |
@@ -386,7 +387,7 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
 
 1. `safeFetch` (`common/safe-fetch.ts`): IP checado na conexão (rebinding), redirects manuais revalidados (máx. 5), timeout de 10 s, limite de 3 MB, `content-type` HTML, charset detectado. 401/403/429/999 ou desafio anti-bot → `blocked`; 404/410 → `not_found`; outros erros → `unreachable`.
 2. **JSON-LD primeiro:** procurar `<script type="application/ld+json">` com `@type: JobPosting`. Se achar, usar os campos dele (`title`, `hiringOrganization.name`, `jobLocation`, `employmentType`, `validThrough`, `description`) para montar o texto de entrada da LLM, no formato "Dados da fonte + Descrição". O JSON-LD só melhora a entrada; não substitui a LLM.
-3. **Sem JSON-LD (ou com descrição < 300 caracteres), limpar o HTML só com `cheerio`**: remover `script, style, nav, header, footer, aside, form, button, dialog`, elementos ocultos e roles de navegação, pegar o texto de `main`/`article`/`body`, quebrar linha nos blocos e descartar linhas repetidas. Readability/jsdom foram testados em páginas reais e descartados: perderam cargo, empresa, modelo e contrato (justamente os campos que importam), deram `null` em SPA e são de 10 a 20× mais lentos.
+3. **Sem JSON-LD (ou com descrição < 300 caracteres), limpar o HTML só com `cheerio`**: remover `script, style, nav, header, footer, aside, button, dialog`, elementos ocultos e roles de navegação e busca (não `form`: páginas ASP.NET WebForms envolvem o corpo inteiro num), remover também `select`, `textarea` e `input`, pegar o texto do `main`/`article` com mais texto, se tiver pelo menos 300 caracteres, senão do `body`, quebrar linha nos blocos e descartar linhas repetidas. Readability/jsdom foram testados em páginas reais e descartados: perderam cargo, empresa, modelo e contrato (justamente os campos que importam), deram `null` em SPA e são de 10 a 20× mais lentos.
 4. **Truncar** em 20 mil caracteres.
 5. **Menos de 300 caracteres úteis** → erro `empty`: provavelmente a página renderiza via JS. Sem navegador headless no MVP (executaria JS arbitrário no `api`, contornaria a proteção de SSRF e conflita com `cap_drop: [ALL]`); se um site específico exigir texto manual com frequência, criar um fetcher dedicado que chame a API JSON dele.
 
