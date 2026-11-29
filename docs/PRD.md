@@ -257,7 +257,7 @@ create index on events (application_id, created_at desc);
 ```sql
 create table llm_settings (
   user_id        text primary key references "user"(id),
-  provider       text not null,           -- 'openai' | 'anthropic' | 'mock'
+  provider       text not null,           -- 'gemini' (openai e anthropic depois)
   model          text not null,
   api_key_enc    bytea not null,          -- iv + auth tag + ciphertext (AES-256-GCM)
   api_key_last4  text not null,
@@ -280,9 +280,11 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status |
 | `GET` | `/applications/:id/events` | Timeline da candidatura (carregada ao expandir a linha) |
 | `POST` | `/applications/:id/transitions` | `{ to, note? }` → muda status via `transition()` |
-| `GET` | `/settings/llm` | Provider, modelo e `last4` (nunca a chave) |
-| `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar |
-| `GET` | `/settings/llm/models` | Lista fixa de modelos por provider |
+| `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
+| `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
+| `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
+
+Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: 'api_key_required' }` (sem chave salva para o provider), `422 { reason: 'invalid_api_key' }` (provider recusou a chave), `502 { reason: 'provider_unavailable' }` (não deu para validar).
 
 ### Respostas de erro do `/extract`
 
@@ -486,10 +488,11 @@ export class LlmAdapterFactory {
 
 ### Configuração de LLM por usuário
 
-- Provider e modelo escolhidos na UI; a lista de modelos é **fixa no código** (2–3 por provider).
-- **API key criptografada** com AES-256-GCM (`crypto` nativo do Node). A chave mestra fica **apenas no env do `api`**. IV + auth tag são salvos junto com o ciphertext.
+- Provider e modelo escolhidos na UI; a lista de modelos é **fixa no código** (2–3 por provider, em `llm-settings/llm-models.ts`).
+- **Provider atual: Gemini** (`gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). OpenAI e Anthropic entram depois; o mock fica fora por enquanto.
+- **API key criptografada** com AES-256-GCM (`crypto` nativo do Node). A chave mestra fica **apenas no env do `api`** (`LLM_KEY_ENCRYPTION_KEY`, 32 bytes em base64). IV + auth tag são salvos junto com o ciphertext. Trocar a chave mestra torna as chaves salvas ilegíveis.
 - A chave **nunca volta para o front**; a UI mostra só o `last4`.
-- **Validação ao salvar:** uma chamada barata ao provider (ex: listar modelos). Se der 401, retorna erro na hora.
+- **Validação ao salvar:** uma chamada barata ao provider (listar modelos; no Gemini, `GET /v1beta/models` com `x-goog-api-key`). Chave recusada (no Gemini, 400 `API_KEY_INVALID`; 401/403 também) retorna erro na hora. Só a chave é validada, não o modelo.
 - Nunca logar a chave nem o objeto de configuração inteiro.
 - Recomendado: configurar um limite de gasto na chave, no painel do provider.
 

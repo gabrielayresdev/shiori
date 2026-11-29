@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth).
+Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only).
 
 ## Commands
 
@@ -36,12 +36,18 @@ The guiding principle is **pragmatic and minimal**: the project must not take ti
 
 **Before every commit, in this order:**
 1. Run `.githooks/checks.sh` for the touched apps and fix everything until it passes.
-2. Review the staged diff with the `code-review` skill: `medium` for commits on feature/fix branches, `high` before merging into `main`. Use `max`/`ultra` only if the user asks.
-3. Give the user one verdict:
-   - **Not ready:** any `important` finding (correctness bug, security issue, broken rule from this file such as status written outside `transition()` or a fetch without SSRF checks). Fix it before committing.
+2. Check the staged diff for leaked credentials: API keys, tokens, passwords, connection strings with a password, private keys, or a real env file. Only `*.example` env files may be committed, and their secret values stay empty. Run both, and inspect every hit:
+   ```sh
+   git diff --cached --name-only | grep -E '(^|/)\.env' | grep -v '\.example$'
+   git diff --cached -U0 | grep -nE 'AIza[0-9A-Za-z_-]{30,}|sk-(ant-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|postgres(ql)?://[^:/ ]+:[^@ ]+@|(secret|password|api_?key|token)[A-Za-z_]*["'\'']?\s*[:=]\s*["'\''][^"'\'' ]{8,}'
+   ```
+   The patterns are a net, not proof: also read the diff for values that look like a secret. Placeholders such as `change-me` in example files are fine. A real secret is an `important` finding: unstage it, remove it, and tell the user to rotate it if it was ever committed or pushed.
+3. Review the staged diff with the `code-review` skill: `medium` for commits on feature/fix branches, `high` before merging into `main`. Use `max`/`ultra` only if the user asks.
+4. Give the user one verdict:
+   - **Not ready:** any `important` finding (correctness bug, security issue, leaked credential, broken rule from this file such as status written outside `transition()` or a fetch without SSRF checks). Fix it before committing.
    - **Ready for develop:** no `important` findings. The work can be partial, but it must not break existing flows. The branch can be merged into `develop`.
    - **Ready for main:** everything on `develop` meets the bar for develop, the feature meets its PRD requirement (RF0x) end to end, and the flow was run manually in the app (there are no automated tests).
-4. Commit using Conventional Commits, with no `Co-Authored-By` trailer.
+5. Commit using Conventional Commits, with no `Co-Authored-By` trailer.
 
 Merge into `develop` only on a "ready for develop" verdict. Merge into `main` only on a "ready for main" verdict and with the user's confirmation. Push only when asked.
 
@@ -63,7 +69,7 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 **Job import is always one path through the LLM.** Fetchers (`job-sources/fetchers/*.fetcher.ts`, one per file) only produce *text* for the LLM. Structured source data (JSON-LD, the LinkedIn criteria, the Gupy API) is put into the prompt as context and never saved directly. Fetchers are registered as an array under the `JOB_FETCHERS` token, and `GenericFetcher` must stay **last** because it accepts any URL. `POST /extract` never saves anything. Saving happens in `POST /applications` after the user reviews the data.
 
-**LLM extraction uses ports and adapters.** `LlmJobAdapter` adapters (one file per provider: openai, anthropic, mock) only return raw JSON. `ValidatedJobExtractor` wraps any adapter and handles Zod validation plus up to 2 retries, feeding the Zod errors back into the prompt. `LlmAdapterFactory.forUser(userId)` builds the extractor at runtime from that user's stored settings. The model list per provider is hard-coded.
+**LLM extraction uses ports and adapters.** `LlmJobAdapter` adapters (one file per provider: gemini for now, openai and anthropic later) only return raw JSON. `ValidatedJobExtractor` wraps any adapter and handles Zod validation plus up to 2 retries, feeding the Zod errors back into the prompt. `LlmAdapterFactory.forUser(userId)` builds the extractor at runtime from that user's stored settings. The provider and model lists are hard-coded in `api/src/llm-settings/llm-models.ts`; each provider also needs a key check in `key-validators.ts`.
 
 **`JobData` Zod schema is duplicated** in `api/src/extraction/job-data.schema.ts` and in the web app. Change both together.
 
