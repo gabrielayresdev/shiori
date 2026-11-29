@@ -300,7 +300,7 @@ Sem id → `InvalidUrlError` (400): um link do LinkedIn sem vaga (perfil, empres
 
 **`fetch`:**
 1. `safeFetch('https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}')`.
-2. Status diferente de 200 → 404/410 `not_found`, demais `blocked`.
+2. Status diferente de 200 → 404/410 `not_found`; 401/403/429/999 `blocked`; demais (5xx, 3xx sem destino) `unreachable`.
 3. `cheerio`, com os seletores conferidos no HTML real:
    - título: `.top-card-layout__title` (ou `.topcard__title`)
    - empresa: `.topcard__org-name-link`
@@ -330,7 +330,7 @@ export const JobData = z.object({
 });
 ```
 
-**Port e extractor:** como no PRD §8 (`extractRaw(text, feedback?)`; `ValidatedJobExtractor` com 2 retries). Uma resposta que não é JSON válido conta como tentativa falha, com o feedback "a resposta não era JSON válido". Depois da validação, aplicar `trim` nos campos e dedup case-insensitive no `stack`.
+**Port e extractor:** como no PRD §8 (`extractRaw(text, feedback?)`; `ValidatedJobExtractor` com 2 retries). Uma resposta que não é JSON válido conta como tentativa falha, com o feedback "a resposta não era JSON válido". Depois da validação, aplicar `trim` nos campos e prendê-los aos limites do `POST /applications` (empresa, cargo e local até 200; `stack` com no máximo 30 itens de até 50 caracteres, vírgula dentro de um item vira " / " porque o formulário separa por vírgula, e dedup case-insensitive), para que o formulário pré-preenchido sempre possa ser salvo.
 
 **`LlmAdapterFactory.forUser(userId)`:** lê `llm_settings` e decifra a chave com `decryptSecret(apiKeyEnc, userId)`. A leitura e a decifragem são um método novo do `LlmSettingsService`, `getDecrypted`, que nunca é exposto em controller. Sem registro, ou com falha ao decifrar → `LlmNotConfiguredError` (412). Logar só que houve falha ao decifrar, nunca o conteúdo. Mapa `ADAPTERS: Record<Provider, …>` com `gemini` (o `Record` força um adapter por provider quando OpenAI/Anthropic entrarem).
 
