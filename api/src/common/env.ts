@@ -9,6 +9,11 @@ const EnvSchema = z.object({
   DATABASE_URL: z.url(),
   BETTER_AUTH_SECRET: z.string().min(32),
   PUBLIC_WEB_URL: z.url(),
+  // Master key for the stored LLM API keys: base64 of exactly 32 bytes.
+  LLM_KEY_ENCRYPTION_KEY: z
+    .base64()
+    .transform((value) => Buffer.from(value, 'base64'))
+    .refine((key) => key.length === 32, 'must decode to 32 bytes'),
   ALLOWED_SIGNUP_EMAILS: z
     .string()
     .default('')
