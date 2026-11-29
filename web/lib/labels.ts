@@ -85,6 +85,8 @@ export const EXTRACT_ERROR_LABEL: Record<string, string> = {
     'Não foi possível extrair os dados automaticamente. Preencha os campos manualmente.',
   llm_not_configured: 'Configure o modelo de LLM antes de importar vagas.',
   invalid_api_key: 'A chave de API foi recusada pelo provedor. Atualize-a nas configurações.',
+  llm_config_invalid:
+    'O provedor recusou a configuração: o modelo pode ter sido descontinuado, ou a conta não tem acesso (região ou cobrança). Confira nas configurações.',
   llm_unavailable: 'O provedor de LLM não respondeu. Tente de novo em instantes.',
   invalid_body: 'Dados inválidos. Confira os campos.',
   UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,

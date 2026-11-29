@@ -21,7 +21,12 @@ const NOISE_ELEMENTS = [
   'header',
   'footer',
   'aside',
-  'form',
+  // Not `form`: ASP.NET WebForms pages wrap the whole body in one.
+  '[role=search]',
+  // Form controls are noise (a country <select> alone can pass the 300-char check).
+  'select',
+  'textarea',
+  'input',
   'button',
   'dialog',
   '[hidden]',
@@ -34,13 +39,11 @@ const NOISE_ELEMENTS = [
 
 export type SourceField = [label: string, value: string];
 
-// Text of an element with line breaks around blocks, collapsed spaces and no
-// repeated lines. Mutates the document.
-function elementText($: CheerioAPI, selector: string): string {
-  const root = $(selector).first();
-  root.find('br').replaceWith('\n');
-  root.find(BLOCK_ELEMENTS).before('\n').after('\n');
-  return cleanLines(root.text());
+// Puts line breaks around blocks and in place of <br>, so .text() keeps the
+// layout. Mutates the document.
+function markLineBreaks($: CheerioAPI) {
+  $('br').replaceWith('\n');
+  $(BLOCK_ELEMENTS).before('\n').after('\n');
 }
 
 function cleanLines(text: string): string {
@@ -60,8 +63,10 @@ function cleanLines(text: string): string {
 export function fragmentToText(html: string): string {
   let source = html;
   if (!/<[a-z]/i.test(source) && /&lt;[a-z]/i.test(source)) source = load(source).text();
-  const $ = load(`<div id="root">${source}</div>`);
-  return elementText($, '#root');
+  // Parsed as a fragment: a stray closing tag can't cut the description short.
+  const $ = load(source, null, false);
+  markLineBreaks($);
+  return cleanLines($.root().text());
 }
 
 export function buildSourceText(fields: SourceField[], description: string): string {
@@ -99,13 +104,26 @@ export function htmlToText(html: string): PageText {
 
   if (description.length < MIN_DESCRIPTION_CHARS) {
     $(NOISE_ELEMENTS).remove();
-    const root = ['main', 'article', 'body'].find((tag) => $(tag).length > 0) ?? 'body';
-    description = cleanLines([description, elementText($, root)].join('\n'));
-    path = posting ? `json-ld+${root}` : root;
+    markLineBreaks($);
+    const { tag, text } = pageRoot($);
+    description = cleanLines([description, text].join('\n'));
+    path = posting ? `json-ld+${tag}` : tag;
   }
 
   assertEnoughText(description);
   return { text: buildSourceText(fields, description), path };
+}
+
+// The <main> or <article> with the most text, if it has enough, else the
+// whole body: a page's first <article> may be a related-jobs card or a cookie notice.
+function pageRoot($: CheerioAPI): { tag: string; text: string } {
+  let best = { tag: 'body', text: '' };
+  for (const element of $('main, article').toArray()) {
+    const text = cleanLines($(element).text());
+    if (text.length > best.text.length) best = { tag: element.tagName, text };
+  }
+  if (best.text.length >= MIN_DESCRIPTION_CHARS) return best;
+  return { tag: 'body', text: cleanLines($('body').text()) };
 }
 
 type JsonObject = Record<string, unknown>;

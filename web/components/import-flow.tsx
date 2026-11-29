@@ -13,7 +13,7 @@ import { extractErrorMessage } from '@/lib/labels';
 
 // Fetch errors: the page could not be read, so the user can paste the text.
 const PASTE_REASONS = new Set(['blocked', 'empty', 'not_found', 'unreachable']);
-const SETTINGS_REASONS = new Set(['llm_not_configured', 'invalid_api_key']);
+const SETTINGS_REASONS = new Set(['llm_not_configured', 'invalid_api_key', 'llm_config_invalid']);
 
 type State =
   | { kind: 'url' }
