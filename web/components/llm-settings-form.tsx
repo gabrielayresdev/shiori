@@ -43,6 +43,7 @@ export function LlmSettingsForm({ settings, providers }: Props) {
     reset,
     setValue,
     setError,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(LlmSettingsFormSchema),
@@ -112,9 +113,15 @@ export function LlmSettingsForm({ settings, providers }: Props) {
               }))}
               value={field.value}
               onValueChange={(value) => {
-                if (!value) return;
+                if (!value || value === field.value) return;
                 field.onChange(value);
-                setValue('model', modelsFor(value)[0] ?? '');
+                // A key belongs to one provider: never send it to another.
+                setValue('apiKey', '');
+                clearErrors('apiKey');
+                // Back on the saved provider, restore its saved model.
+                const models = modelsFor(value);
+                const keep = value === saved?.provider && models.includes(saved.model);
+                setValue('model', keep ? saved.model : (models[0] ?? ''));
               }}
             >
               <SelectTrigger id="provider" className="w-full" onBlur={field.onBlur}>
@@ -165,7 +172,12 @@ export function LlmSettingsForm({ settings, providers }: Props) {
           id="apiKey"
           label="Chave de API"
           type="password"
-          autoComplete="off"
+          // Browsers ignore "off" on password inputs and could fill in the Shiori
+          // login password, which would then be sent to the provider.
+          autoComplete="new-password"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
           placeholder={canKeepKey ? `••••${saved.apiKeyLast4}` : undefined}
           error={errors.apiKey?.message}
           {...register('apiKey')}

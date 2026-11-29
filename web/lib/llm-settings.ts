@@ -20,7 +20,8 @@ export const LlmSettingsFormSchema = z.object({
     .string()
     .trim()
     .max(512, 'A chave pode ter no máximo 512 caracteres.')
-    .refine((key) => key === '' || key.length >= 8, 'A chave parece curta demais.'),
+    .refine((key) => key === '' || key.length >= 8, 'A chave parece curta demais.')
+    .refine((key) => /^[\x21-\x7e]*$/.test(key), 'A chave tem caracteres inválidos.'),
 });
 
 export type LlmSettingsForm = z.infer<typeof LlmSettingsFormSchema>;

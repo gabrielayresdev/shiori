@@ -58,5 +58,8 @@ async function LlmSettingsSection() {
   }
   const { settings } = (await settingsRes.json()) as { settings: LlmSettings | null };
   const { providers } = (await modelsRes.json()) as { providers: LlmProviderModels[] };
-  return <LlmSettingsForm settings={settings} providers={providers} />;
+  // Remount when the saved settings change so the form's state starts from them.
+  return (
+    <LlmSettingsForm key={settings?.updatedAt ?? 'new'} settings={settings} providers={providers} />
+  );
 }
