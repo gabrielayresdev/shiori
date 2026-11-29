@@ -21,7 +21,12 @@ Return only JSON matching the schema. Rules:
 
 export function userContent(text: string, feedback?: string): string {
   // The posting must not be able to close its own delimiter.
-  const safeText = text.replace(/<\/?\s*job_posting\s*>/gi, '');
+  // Repeated until stable, so nested pieces can't reassemble a tag.
+  let safeText = text;
+  for (let previous = ''; previous !== safeText;) {
+    previous = safeText;
+    safeText = safeText.replace(/<\s*\/?\s*job_posting\b[^>\n]{0,100}>/gi, '');
+  }
   const posting = `<job_posting>\n${safeText}\n</job_posting>`;
   if (!feedback) return posting;
   return `${posting}\n\nYour previous answer was invalid. Fix these problems and answer again:\n${feedback}`;

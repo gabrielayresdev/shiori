@@ -62,14 +62,22 @@ function truncateNotes(notes: string): string {
 }
 
 function normalize(data: JobData): JobData {
-  const blank = (value: string | null) => (value?.trim() ? value.trim() : null);
+  const blank = (value: string | null, max: number) =>
+    value?.trim() ? truncateText(value.trim(), max) : null;
   return {
     ...data,
-    company: data.company.trim(),
-    title: data.title.trim(),
-    location: blank(data.location),
+    // Clamped to the POST /applications limits, so the pre-filled form can be saved.
+    company: truncateText(data.company.trim(), 200),
+    title: truncateText(data.title.trim(), 200),
+    location: blank(data.location, 200),
     // Same cap as the notes field of POST /applications.
     notes: data.notes?.trim() ? truncateNotes(data.notes.trim()) : null,
-    stack: dedupeStack(data.stack),
+    // The form edits the stack as comma-separated text, so commas inside an
+    // item ("Node.js (Express, NestJS)") would split it on save.
+    stack: dedupeStack(
+      data.stack.map((item) =>
+        truncateText(item.replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s*,\s*/g, ' / '), 50),
+      ),
+    ).slice(0, 30),
   };
 }
