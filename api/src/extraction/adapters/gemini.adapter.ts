@@ -1,0 +1,116 @@
+import { Logger } from '@nestjs/common';
+import { z } from 'zod';
+import { InvalidApiKeyError, LlmUnavailableError } from '../../common/errors.js';
+import { JobDataSchema } from '../job-data.schema.js';
+import {
+  type LlmConfig,
+  type LlmJobAdapter,
+  MalformedLlmOutputError,
+} from '../llm-job-adapter.port.js';
+import { systemInstructions, userContent } from '../prompt.js';
+
+const TIMEOUT_MS = 20_000;
+
+// Zod's JSON Schema without the keywords Gemini's subset doesn't take: $schema
+// and the long date `pattern` (`format: date` stays). Zod still validates the output.
+const RESPONSE_SCHEMA = JSON.parse(
+  JSON.stringify(z.toJSONSchema(JobDataSchema), (key, value: unknown) =>
+    key === '$schema' || key === 'pattern' ? undefined : value,
+  ),
+) as Record<string, unknown>;
+
+// Never log the key, the request headers or the response body.
+export class GeminiAdapter implements LlmJobAdapter {
+  private readonly logger = new Logger(GeminiAdapter.name);
+
+  constructor(private readonly config: LlmConfig) {}
+
+  async extractRaw(text: string, feedback?: string): Promise<unknown> {
+    const started = Date.now();
+    const today = new Date().toISOString().slice(0, 10);
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': this.config.apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstructions(today) }] },
+            contents: [{ role: 'user', parts: [{ text: userContent(text, feedback) }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseJsonSchema: RESPONSE_SCHEMA,
+            },
+          }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `${this.config.model} request failed: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      throw new LlmUnavailableError('gemini request failed');
+    }
+
+    const body: unknown = await res.json().catch(() => null);
+    const duration = Date.now() - started;
+    if (!res.ok) {
+      const error = GeminiErrorSchema.safeParse(body);
+      const status = error.success ? error.data.error.status : undefined;
+      this.logger.warn(
+        `${this.config.model} returned ${res.status} ${status ?? ''} in ${duration}ms`,
+      );
+      // Same rules as the key check in key-validators.ts.
+      const keyRejected =
+        res.status === 401 ||
+        res.status === 403 ||
+        (res.status === 400 &&
+          error.success &&
+          !!error.data.error.details?.some((detail) => detail.reason?.startsWith('API_KEY_')));
+      if (keyRejected) throw new InvalidApiKeyError();
+      throw new LlmUnavailableError(`gemini status ${res.status}`);
+    }
+
+    const parsed = GeminiResponseSchema.safeParse(body);
+    if (!parsed.success) throw new MalformedLlmOutputError('unexpected response shape');
+    const { candidates, promptFeedback } = parsed.data;
+    const candidate = candidates?.[0];
+    this.logger.log(
+      `${this.config.model} ${res.status} in ${duration}ms, finishReason ${candidate?.finishReason ?? 'none'}`,
+    );
+    if (promptFeedback?.blockReason) {
+      throw new MalformedLlmOutputError(`prompt blocked: ${promptFeedback.blockReason}`);
+    }
+    if (!candidate || candidate.finishReason === 'SAFETY') {
+      throw new MalformedLlmOutputError('no usable candidate');
+    }
+    const output = candidate.content?.parts?.map((part) => part.text ?? '').join('') ?? '';
+    try {
+      return JSON.parse(output) as unknown;
+    } catch {
+      throw new MalformedLlmOutputError('output is not valid JSON');
+    }
+  }
+}
+
+const GeminiErrorSchema = z.object({
+  error: z.object({
+    status: z.string().optional(),
+    details: z.array(z.object({ reason: z.string().optional() })).optional(),
+  }),
+});
+
+const GeminiResponseSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        content: z
+          .object({ parts: z.array(z.object({ text: z.string().optional() })).optional() })
+          .optional(),
+        finishReason: z.string().optional(),
+      }),
+    )
+    .optional(),
+  promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
+});
