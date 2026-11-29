@@ -4,7 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Shiori is a personal job-application tracker. The repo has no code yet: the only source of truth is `docs/PRD.md` (product spec and technical design, written in Portuguese). Read the relevant PRD section before implementing a feature, and update this file with real build/lint/run commands once `web/` and `api/` are scaffolded.
+Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth).
+
+## Commands
+
+Node 24 (`.nvmrc`), npm in both apps. Copy each `*.example` env file to its real name first (`db/.env.db`, `api/.env.api`, `web/.env.local`).
+
+- Dev database (Postgres 17, its own folder, not inside an app): `docker compose -f db/compose.yml up -d`
+- API (port 3001): `cd api && npm run start:dev`. Migrations: `npm run db:migrate` (dev) / `npm run db:deploy` (prod). Client: `npm run db:generate` (also runs on `postinstall`; output in `api/src/generated/`, gitignored).
+- Web (port 3000): `cd web && npm run dev`
+- Lint/build: `npm run lint`, `npm run build` in each app, or `.githooks/checks.sh web api`.
+- Reset a password (reads it from stdin, revokes the user's sessions): `cd api && npm run reset-password -- <email>`; in a container, `node dist/scripts/reset-password.js <email>`.
+- `api` is ESM (`"type": "module"`): relative imports need the `.js` extension.
 
 The guiding principle is **pragmatic and minimal**: the project must not take time away from actually applying to jobs. Automated tests are explicitly out of scope for the MVP.
 
@@ -36,8 +47,9 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 ## Planned layout
 
-- `web/`: Next.js (App Router), shadcn/ui, TanStack Table, react-hook-form + Zod.
-- `api/`: NestJS on **Express** (not Fastify; the Better Auth integration needs Express).
+- `web/`: Next.js 16 (App Router, `cacheComponents` on), shadcn/ui, TanStack Table, react-hook-form + Zod. Route protection lives in `web/proxy.ts` (Next 16's name for middleware).
+- `api/`: NestJS 12 on **Express** (not Fastify; the Better Auth integration needs Express), Prisma 7 with `@prisma/adapter-pg`. One `PrismaClient` instance (`api/src/common/prisma/prisma.client.ts`) is shared by Better Auth and the services; inject it as `PrismaClient`.
+- `db/`: dev-only Postgres compose.
 - Each has its own `package.json` and Dockerfile. There is no monorepo tooling and no shared package.
 - Deployed with Docker Compose on a VPS: Caddy → `web` → `api` → `postgres`.
 
@@ -45,7 +57,7 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 **BFF only.** The browser talks only to Next. A catch-all route handler `web/app/api/[...path]/route.ts` proxies to `API_INTERNAL_URL` and must forward `cookie` on the request and `Set-Cookie` on the response (Better Auth sessions depend on it). Server Components call the Nest API directly over the internal URL, forwarding the cookie from `cookies()`. The Nest API is never exposed publicly, but its global auth guard is still the real protection.
 
-**Auth.** Better Auth lives in Nest (via `@thallesp/nestjs-better-auth`), email + password only. It requires the body parser disabled in `main.ts`, a global guard (every route protected except `/auth/*`), and `baseURL`/`trustedOrigins` set to the **public Next domain**, not `http://api:3000`. Next uses only `better-auth/react`.
+**Auth.** Better Auth lives in Nest (via `@thallesp/nestjs-better-auth`), email + password only, config in `api/src/auth/auth.ts`. It requires the body parser disabled in `main.ts`, a global guard (every route protected except `/auth/*`), and `baseURL`/`trustedOrigins` set to the **public Next domain**, not `http://api:3000`. `basePath` is `/auth` (the BFF strips `/api`); the client uses `basePath: '/api/auth'`. Sign-up is limited to `ALLOWED_SIGNUP_EMAILS` by a `databaseHooks.user.create.before` hook. The BFF must keep forwarding `origin` (Better Auth CSRF check) and only the rightmost `x-forwarded-for` entry (Better Auth's rate limiter needs exactly one IP, otherwise every client shares one bucket). Next uses only `better-auth/react`; `proxy.ts` only checks that the cookie exists, and the `(app)`/`(auth)` layouts call `GET /me` for the session check. Next renders a page in parallel with its layout, so that check does **not** gate a page's own rendering: pages load data only through `apiFetch` (`web/lib/api.ts`), which redirects to `/login` on 401, and the Nest guard is what keeps data private.
 
 **Nest modules are organized by feature**: `auth/`, `applications/`, `job-sources/`, `extraction/`, `llm-settings/`, `common/` (validated env, errors, exception filter, SSRF and crypto utils).
 
@@ -77,7 +89,7 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 - **Language:** code, DB names and enum values, comments, logs, internal errors, commits and branch names are in **English**. Everything the user sees on the site is in **Portuguese**. The backend returns error *codes* (e.g. `reason: 'blocked'`) and never user-facing text, except `events.note`, which is written in Portuguese. Enum values are translated in label maps in `web/lib/labels.ts`, with no i18n library.
 - Commits follow Conventional Commits (`feat: add linkedin fetcher`).
 
-## Open decisions (ask before choosing)
+## Decided
 
-- ORM: Prisma or Drizzle. The PRD's SQL is ORM-agnostic. Better Auth's CLI generates `user`, `session`, `account` and `verification`.
-- Single-owner vs. multi-user, which decides whether Better Auth stays.
+- ORM: **Prisma**. The auth models in `api/prisma/schema.prisma` came from the Better Auth CLI; regenerate them with it if auth plugins change.
+- **Multi-user** with sign-up restricted by an email allowlist (no email verification, no email sending in the MVP).
