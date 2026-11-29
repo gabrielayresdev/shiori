@@ -28,6 +28,9 @@ export const JobDataSchema = z.object({
   remote: z.enum(REMOTES).nullable(),
   stack: z.array(z.string()),
   deadline: z.iso.date().nullable(),
+  // Portuguese summary of what the other fields don't hold (salary, benefits,
+  // requirements, hiring process...). Pre-fills the form's notes.
+  notes: z.string().nullable(),
 });
 
 export type JobData = z.infer<typeof JobDataSchema>;
@@ -106,6 +109,6 @@ export function jobDataToForm(data: JobData | null): JobForm {
     location: data?.location ?? '',
     stack: data?.stack.join(', ') ?? '',
     deadline: data?.deadline ?? '',
-    notes: '',
+    notes: data?.notes ?? '',
   };
 }

@@ -9,7 +9,8 @@ import {
 } from '../llm-job-adapter.port.js';
 import { systemInstructions, userContent } from '../prompt.js';
 
-const TIMEOUT_MS = 20_000;
+// Budget: fetch 10 s + 3 attempts × 25 s = 85 s, under the BFF's 90 s.
+const TIMEOUT_MS = 25_000;
 
 // Zod's JSON Schema without the keywords Gemini's subset doesn't take: $schema
 // and the long date `pattern` (`format: date` stays). Zod still validates the output.

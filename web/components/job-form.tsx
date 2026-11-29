@@ -146,7 +146,7 @@ export function JobForm({ url, initial, rawText, onDuplicate }: Props) {
       />
       <div className="grid gap-1.5">
         <Label htmlFor="notes">Notas</Label>
-        <Textarea id="notes" rows={3} aria-invalid={!!errors.notes} {...register('notes')} />
+        <Textarea id="notes" rows={8} aria-invalid={!!errors.notes} {...register('notes')} />
         {errors.notes && <p className="text-sm text-destructive">{errors.notes.message}</p>}
       </div>
 

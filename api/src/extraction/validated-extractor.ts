@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ExtractionFailedError } from '../common/errors.js';
+import { truncateText } from '../common/text.js';
 import { dedupeStack, type JobData, JobDataSchema } from './job-data.schema.js';
 import { type LlmJobAdapter, MalformedLlmOutputError } from './llm-job-adapter.port.js';
 
@@ -41,6 +42,16 @@ export class ValidatedJobExtractor {
   }
 }
 
+const MAX_NOTES_CHARS = 5000;
+
+// Cuts at the last line break before the limit and marks the cut.
+function truncateNotes(notes: string): string {
+  if (notes.length <= MAX_NOTES_CHARS) return truncateText(notes, MAX_NOTES_CHARS);
+  const cut = truncateText(notes, MAX_NOTES_CHARS - 2);
+  const lastBreak = cut.lastIndexOf('\n');
+  return `${lastBreak > 0 ? cut.slice(0, lastBreak) : cut}\n…`;
+}
+
 function normalize(data: JobData): JobData {
   const blank = (value: string | null) => (value?.trim() ? value.trim() : null);
   return {
@@ -48,6 +59,8 @@ function normalize(data: JobData): JobData {
     company: data.company.trim(),
     title: data.title.trim(),
     location: blank(data.location),
+    // Same cap as the notes field of POST /applications.
+    notes: data.notes?.trim() ? truncateNotes(data.notes.trim()) : null,
     stack: dedupeStack(data.stack),
   };
 }

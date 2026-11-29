@@ -325,6 +325,7 @@ export const JobData = z.object({
   remote: z.enum(REMOTES).nullable(),
   stack: z.array(z.string()),
   deadline: z.iso.date().nullable(),
+  notes: z.string().nullable(),
 });
 ```
 
@@ -338,7 +339,7 @@ export const JobData = z.object({
 - `generationConfig: { responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(JobData) }`. Conferir na implementação se o JSON Schema gerado (nullable via `anyOf`/`type: [..., 'null']`) é aceito; se não for, escrever o schema do Gemini à mão ao lado do Zod.
 - Resposta: `candidates[0].content.parts[].text` → `JSON.parse`. Bloqueio (`promptFeedback.blockReason`, `finishReason` `SAFETY`) ou candidato vazio → tentativa falha.
 - Erros HTTP, com a mesma lógica do `key-validators.ts`: 401/403, ou 400 com reason `API_KEY_*` → `InvalidApiKeyError` (422), **sem retry**. 429/5xx/timeout/rede → `LlmUnavailableError` (502), sem retry (a chave do usuário paga por cada chamada).
-- **Timeout de 20 s por tentativa.** Orçamento: fetch 10 s + 3 × 20 s = 70 s, abaixo dos 90 s do BFF (`UPSTREAM_TIMEOUT_MS`).
+- **Timeout de 25 s por tentativa** (as `notes` alongam a resposta). Orçamento: fetch 10 s + 3 × 25 s = 85 s, abaixo dos 90 s do BFF (`UPSTREAM_TIMEOUT_MS`).
 - Nunca logar a chave, os headers nem o corpo da resposta. Logar modelo, tentativa, duração, `finishReason` e status HTTP.
 
 **Prompt (`prompt.ts`)**, em inglês (é código); o texto da vaga vai como veio. Regras:
@@ -351,6 +352,7 @@ export const JobData = z.object({
 - `deadline`: só uma data explícita de encerramento de inscrições ou `validThrough`, em `YYYY-MM-DD`. Datas relativas são resolvidas com a **data de hoje**, que vai no prompt.
 - `stack`: só tecnologias (linguagens, frameworks, bancos, cloud, ferramentas), com o nome canônico ("Node.js", "PostgreSQL"), sem soft skills, no máximo 20.
 - `location`: cidade/estado como aparece ("São Paulo, SP"); `null` se for só "Brasil" e a vaga for remota.
+- `notes`: em português, lista curta ("- " por linha, < 1500 caracteres) do que os outros campos não guardam: salário, benefícios, requisitos e diferenciais além da stack, responsabilidades, idiomas, jornada/viagens, etapas do processo, vaga encerrada. Só o que a vaga diz; `null` se não houver nada. Preenche o campo de notas do formulário (editável) e é cortado em 5.000 caracteres, o limite do `POST /applications`.
 
 ### 6.6 Erros novos (`common/errors.ts`)
 

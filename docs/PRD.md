@@ -425,6 +425,7 @@ export const JobData = z.object({
   remote: z.enum(['remote', 'hybrid', 'onsite']).nullable(),
   stack: z.array(z.string()),
   deadline: z.string().date().nullable(),
+  notes: z.string().nullable(), // resumo em português do que os outros campos não cobrem (salário, benefícios, requisitos, processo); preenche as notas do formulário
 });
 export type JobData = z.infer<typeof JobData>;
 ```
