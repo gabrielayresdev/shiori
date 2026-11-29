@@ -67,7 +67,11 @@
 
 ### RF01 — Autenticação
 - Usuário faz login com email e senha.
-- Todas as telas e endpoints, exceto login, exigem sessão.
+- Cadastro em `/signup`, restrito a uma allowlist de emails configurada no `api` (`ALLOWED_SIGNUP_EMAILS`). Sem verificação de email.
+- Logout pelo header do app.
+- Troca de senha em `/settings`, exigindo a senha atual; as outras sessões são encerradas.
+- Sem "esqueci a senha" pela UI (não há envio de email no MVP): o reset é feito por um script no container do `api`.
+- Todas as telas e endpoints, exceto login e cadastro, exigem sessão.
 
 ### RF02 — Importar vaga por link
 - Tela com um input de texto para o link da vaga.
@@ -214,7 +218,7 @@ create table applications (
   status         text not null default 'saved',
   applied_at     date,
   notes          text,
-  raw            jsonb,                  -- conteúdo bruto da fonte, para reprocessar
+  raw            jsonb,                  -- { text }: o texto enviado à LLM (até 20k caracteres)
   last_event_at  timestamptz not null default now(),
   created_at     timestamptz not null default now(),
   unique (user_id, source, external_id)
@@ -222,7 +226,8 @@ create table applications (
 ```
 
 - **Dedup** pelo trio `(user_id, source, external_id)`, não pela URL crua: a mesma vaga chega com URLs diferentes (`/jobs/view/123`, `?trackingId=...`, `?currentJobId=123`).
-- Para fontes sem ID, `external_id` = URL normalizada (sem query string, sem barra final, em minúsculas).
+- Para fontes sem ID, `external_id` = URL normalizada: host em minúsculas e sem `www.`, path como veio (há IDs que diferenciam maiúsculas) e sem barra final, sem `#fragmento` (exceto rotas de SPA como `#/vaga/123`), sem esquema, removendo **só os parâmetros de rastreamento** (`utm_*`, `gclid`, `fbclid`, `trackingId`, `ref`...) e ordenando os restantes. Sites que identificam a vaga pela query (`?id=1`) gerariam um 409 falso se a query inteira fosse removida.
+- `external_id` é calculado a partir da **URL colada**, não da URL final após redirects: é determinístico e permite checar a dedup antes do fetch.
 - `last_event_at` é desnormalizado e atualizado **somente** pela `transition()`.
 
 ### `events`
@@ -253,7 +258,7 @@ create index on events (application_id, created_at desc);
 ```sql
 create table llm_settings (
   user_id        text primary key references "user"(id),
-  provider       text not null,           -- 'openai' | 'anthropic' | 'mock'
+  provider       text not null,           -- 'gemini' (openai e anthropic depois)
   model          text not null,
   api_key_enc    bytea not null,          -- iv + auth tag + ciphertext (AES-256-GCM)
   api_key_last4  text not null,
@@ -270,26 +275,35 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | Método | Rota | Descrição |
 |---|---|---|
 | `*` | `/auth/*` | Rotas do Better Auth |
-| `POST` | `/extract` | `{ url }` ou `{ text }` → `JobData` + `source` + `externalId`. **Não salva** |
+| `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
-| `GET` | `/applications` | Lista com `stale`/`expired` calculados. Query: `status`, `hideStale`, `deadlineWithin` |
+| `GET` | `/applications` | Lista com `stale`/`expired` calculados. Query: `status`, `hideStale`, `deadlineWithin`. Hoje (RF04) é mínima: `{ applications: [{ id, company, title, status, url, createdAt }] }` |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status |
 | `GET` | `/applications/:id/events` | Timeline da candidatura (carregada ao expandir a linha) |
 | `POST` | `/applications/:id/transitions` | `{ to, note? }` → muda status via `transition()` |
-| `GET` | `/settings/llm` | Provider, modelo e `last4` (nunca a chave) |
-| `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar |
-| `GET` | `/settings/llm/models` | Lista fixa de modelos por provider |
+| `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
+| `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
+| `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
+
+Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: 'api_key_required' }` (sem chave salva para o provider), `422 { reason: 'invalid_api_key' }` (provider recusou a chave), `502 { reason: 'provider_unavailable' }` (não deu para validar).
 
 ### Respostas de erro do `/extract`
 
 | Status | Quando | Ação no front |
 |---|---|---|
-| `409` | Vaga já salva | Avisar e mostrar link para a candidatura existente |
-| `422 { reason: 'blocked' }` | 429/403/999, authwall | Abrir textarea para colar o texto |
+| `409 { reason: 'duplicate', applicationId }` | Vaga já salva | Avisar e mostrar link para a candidatura existente |
+| `422 { reason: 'blocked' }` | 401/403/429/999, desafio anti-bot, authwall | Abrir textarea para colar o texto |
 | `422 { reason: 'empty' }` | Texto útil < ~300 caracteres (página em JS) | Abrir textarea para colar o texto |
-| `422 { reason: 'extraction_failed' }` | Zod falhou após os retries | Abrir formulário vazio para preencher manualmente |
-| `400` | URL inválida ou bloqueada pela proteção de SSRF | Mostrar erro |
-| `412` | LLM não configurada | Redirecionar para as configurações |
+| `422 { reason: 'not_found' }` | 404/410 | Abrir textarea ("pode ter sido removida") |
+| `422 { reason: 'unreachable' }` | DNS, timeout, 5xx, não-HTML, > 3 MB, redirects demais | Abrir textarea para colar o texto |
+| `422 { reason: 'extraction_failed', text }` | Zod falhou após os retries; `text` é o texto da vaga, salvo junto no preenchimento manual | Abrir formulário vazio para preencher manualmente |
+| `422 { reason: 'invalid_api_key' }` | O provider recusou a chave salva | Avisar e mostrar link para as configurações |
+| `422 { reason: 'llm_config_invalid' }` | O provider recusou o modelo ou o projeto (404, `FAILED_PRECONDITION`) | Avisar e mostrar link para as configurações |
+| `502 { reason: 'llm_unavailable' }` | 429/5xx/timeout do provider | Mostrar "tente de novo" |
+| `400 { reason: 'invalid_url' }` | URL inválida, bloqueada pela proteção de SSRF, ou link do LinkedIn sem id de vaga | Mostrar erro |
+| `412 { reason: 'llm_not_configured' }` | LLM não configurada (ou chave ilegível) | Avisar e mostrar link para as configurações |
+
+O `POST /applications` também responde `409 { reason: 'duplicate', applicationId }` quando perde uma corrida com outro salvamento da mesma vaga.
 
 ---
 
@@ -300,22 +314,24 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 ### Fluxo
 
 ```
-POST /extract { url }
-  1. Validar URL (Zod + proteção de SSRF)
-  2. resolver.resolve(url) → fetcher da fonte
-  3. externalId = fetcher.externalId(url)
-  4. Dedup por (user_id, source, externalId) → 409 se existir
-  5. text = fetcher.fetch(url)              → texto pronto para a LLM
-  6. extractor = llmFactory.forUser(userId)
-  7. data = extractor.extract(text)         → Zod + retries
-  8. return { data, source, externalId }
+POST /extract { url, text? }
+  1. Validar o body (Zod); URL http(s)
+  2. extractor = llmFactory.forUser(userId)  → 412 antes de gastar um fetch
+  3. resolver.resolve(url) → fetcher da fonte
+  4. externalId = fetcher.externalId(url)    → sem rede
+  5. Dedup por (user_id, source, externalId) → 409 se existir
+  6. text = fetcher.fetch(url)               → safeFetch (SSRF, timeout, limite); texto para a LLM
+  7. data = extractor.extract(text)          → Zod + retries
+  8. return { data, source, externalId, text }
 
-POST /applications { ...dados revisados }
-  9. Salvar com status 'saved'
- 10. transition() registra o evento inicial (actor_type 'user')
+POST /applications { ...dados revisados, url, notes?, rawText? }
+  9. source/externalId recalculados pela url (o que o front mandar é ignorado)
+ 10. Numa transação: insert com o default 'saved' + evento inicial via insertEvent() (actor_type 'user')
 ```
 
-Com `{ text }` no lugar de `{ url }`, os passos 2–5 são pulados: `source = 'other'` e `externalId` vem da URL informada no formulário, se houver.
+Com `text`, só o passo 6 é pulado: `source`/`externalId` continuam vindo do resolver pela URL, que é sempre obrigatória. Assim, uma vaga do LinkedIn importada por texto e depois pelo link não vira duplicata. O texto enviado à LLM é salvo em `applications.raw.text`.
+
+A criação não passa pela `transition()`: o default `saved` não é uma mudança de status e o evento inicial não tem `from`. A `transition()` (RF07) reusa o mesmo `insertEvent()`.
 
 ### Fetchers
 
@@ -354,7 +370,8 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
 
 #### LinkedIn
 
-- `canHandle`: hostname `linkedin.com`.
+- `canHandle`: hostname `linkedin.com` ou terminado em `.linkedin.com`.
+- `externalId` sem id (perfil, empresa, feed) → `400 invalid_url`: não há o que importar, e o generic só bateria no authwall.
 - `externalId`: `job_id` de `/jobs/view/{id}` ou do parâmetro `?currentJobId={id}`.
 - `fetch`: `GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}` (endpoint público, sem login).
   - Status diferente de 200, authwall ou HTML sem título → erro `blocked`.
@@ -368,11 +385,11 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
 
 #### Generic
 
-1. `fetch` com timeout (~10s), User-Agent de navegador e checagem de `content-type: text/html`.
+1. `safeFetch` (`common/safe-fetch.ts`): IP checado na conexão (rebinding), redirects manuais revalidados (máx. 5), timeout de 10 s, limite de 3 MB, `content-type` HTML, charset detectado. 401/403/429/999 ou desafio anti-bot → `blocked`; 404/410 → `not_found`; outros erros → `unreachable`.
 2. **JSON-LD primeiro:** procurar `<script type="application/ld+json">` com `@type: JobPosting`. Se achar, usar os campos dele (`title`, `hiringOrganization.name`, `jobLocation`, `employmentType`, `validThrough`, `description`) para montar o texto de entrada da LLM, no formato "Dados da fonte + Descrição". O JSON-LD só melhora a entrada; não substitui a LLM.
-3. **Sem JSON-LD, limpar o HTML** para obter o texto de entrada: `@mozilla/readability` + `jsdom`; fallback com `cheerio`, removendo `script, style, nav, header, footer` e pegando o texto de `main`/`article`/`body`.
-4. **Truncar** em ~15–20 mil caracteres.
-5. **Menos de ~300 caracteres úteis** → erro `empty`: provavelmente a página renderiza via JS. Sem Playwright no MVP; se um site específico exigir texto manual com frequência, criar um fetcher dedicado para ele.
+3. **Sem JSON-LD (ou com descrição < 300 caracteres), limpar o HTML só com `cheerio`**: remover `script, style, nav, header, footer, aside, button, dialog`, elementos ocultos e roles de navegação e busca (não `form`: páginas ASP.NET WebForms envolvem o corpo inteiro num), remover também `select`, `textarea` e `input`, pegar o texto do `main`/`article` com mais texto, se tiver pelo menos 300 caracteres, senão do `body`, quebrar linha nos blocos e descartar linhas repetidas. Readability/jsdom foram testados em páginas reais e descartados: perderam cargo, empresa, modelo e contrato (justamente os campos que importam), deram `null` em SPA e são de 10 a 20× mais lentos.
+4. **Truncar** em 20 mil caracteres.
+5. **Menos de 300 caracteres úteis** → erro `empty`: provavelmente a página renderiza via JS. Sem navegador headless no MVP (executaria JS arbitrário no `api`, contornaria a proteção de SSRF e conflita com `cap_drop: [ALL]`); se um site específico exigir texto manual com frequência, criar um fetcher dedicado que chame a API JSON dele.
 
 ### Formato do texto enviado à LLM
 
@@ -409,6 +426,7 @@ export const JobData = z.object({
   remote: z.enum(['remote', 'hybrid', 'onsite']).nullable(),
   stack: z.array(z.string()),
   deadline: z.string().date().nullable(),
+  notes: z.string().nullable(), // resumo em português do que os outros campos não cobrem (salário, benefícios, requisitos, processo); preenche as notas do formulário
 });
 export type JobData = z.infer<typeof JobData>;
 ```
@@ -425,9 +443,8 @@ api/src/extraction/
   job-data.schema.ts
   llm-job-adapter.port.ts
   adapters/
-    openai.adapter.ts
-    anthropic.adapter.ts
-    mock.adapter.ts
+    gemini.adapter.ts      # openai/anthropic depois
+  prompt.ts
   validated-extractor.ts
   llm-adapter.factory.ts
   extraction.module.ts
@@ -482,10 +499,11 @@ export class LlmAdapterFactory {
 
 ### Configuração de LLM por usuário
 
-- Provider e modelo escolhidos na UI; a lista de modelos é **fixa no código** (2–3 por provider).
-- **API key criptografada** com AES-256-GCM (`crypto` nativo do Node). A chave mestra fica **apenas no env do `api`**. IV + auth tag são salvos junto com o ciphertext.
+- Provider e modelo escolhidos na UI; a lista de modelos é **fixa no código** (2–3 por provider, em `llm-settings/llm-models.ts`).
+- **Provider atual: Gemini** (`gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). OpenAI e Anthropic entram depois; o mock fica fora por enquanto.
+- **API key criptografada** com AES-256-GCM (`crypto` nativo do Node). A chave mestra fica **apenas no env do `api`** (`LLM_KEY_ENCRYPTION_KEY`, 32 bytes em base64). IV + auth tag são salvos junto com o ciphertext. Trocar a chave mestra torna as chaves salvas ilegíveis.
 - A chave **nunca volta para o front**; a UI mostra só o `last4`.
-- **Validação ao salvar:** uma chamada barata ao provider (ex: listar modelos). Se der 401, retorna erro na hora.
+- **Validação ao salvar:** uma chamada barata ao provider (listar modelos; no Gemini, `GET /v1beta/models` com `x-goog-api-key`). Chave recusada (no Gemini, 400 `API_KEY_INVALID`; 401/403 também) retorna erro na hora. Só a chave é validada, não o modelo.
 - Nunca logar a chave nem o objeto de configuração inteiro.
 - Recomendado: configurar um limite de gasto na chave, no painel do provider.
 
@@ -573,9 +591,10 @@ O service monta o `case`/`where` a partir desse mapa e devolve `stale: boolean` 
 | Rota | Conteúdo |
 |---|---|
 | `/login` | Login com email e senha |
+| `/signup` | Cadastro (só emails da allowlist) |
 | `/` | Lista de candidaturas + botão "Importar vaga" |
 | `/import` | Input de link → formulário de revisão → salvar |
-| `/settings` | Provider, modelo e API key da LLM |
+| `/settings` | Troca de senha; provider, modelo e API key da LLM |
 
 ### Lista de candidaturas
 
@@ -625,6 +644,15 @@ O service monta o `case`/`where` a partir desse mapa e devolve `stale: boolean` 
   - `baseURL` e `trustedOrigins` apontando para o **domínio público do Next**, não para `http://api:3000`.
 - Rotas `/auth/*` passam pelo mesmo proxy BFF; o repasse de `cookie`/`Set-Cookie` é essencial.
 - `applications.user_id` e `llm_settings.user_id` referenciam a tabela `user` do Better Auth.
+
+### Decisões de implementação
+
+- **`basePath: '/auth'`** no Better Auth: o browser chama `/api/auth/*` no domínio do Next, o BFF tira o `/api` e o Nest recebe `/auth/*`. No client, `createAuthClient({ basePath: '/api/auth' })`, sem `baseURL` (usa a origem atual). Consequência: URLs montadas pelo próprio Better Auth (callbacks, links em email) apontariam para `/auth/*`, que o Next não serve. Nenhum fluxo do MVP usa isso; se um plugin futuro precisar, rotear também `/auth/*` no Next.
+- **Allowlist de cadastro** num `databaseHooks.user.create.before`: email fora da lista → `403 { code: 'EMAIL_NOT_ALLOWED' }`. Risco aceito: sem verificação de email, quem souber um email da lista pode cadastrá-lo antes do dono; por isso a conta deve ser criada logo após o deploy. A resposta também revela se um email está na lista (403 vs. 200/`USER_ALREADY_EXISTS`), o que é aceito pelo mesmo motivo.
+- **Rate limit** do Better Auth ligado, com 5 req/min em `/sign-in/email`, `/sign-up/email` e `/change-password`. Ele usa o IP do `x-forwarded-for`, que precisa ter **um único IP**: com vários (ou nenhum, fora de dev) ele cai num balde compartilhado por todos os clientes. Por isso o BFF repassa só a entrada mais à direita, a adicionada pelo Caddy.
+- **O BFF repassa** `cookie`, `content-type`, `accept`, `origin` (checagem de CSRF do Better Auth contra `trustedOrigins`), `user-agent` e o último IP do `x-forwarded-for`; na volta, preserva cada `Set-Cookie` e descarta `content-encoding`/`content-length`, porque o `fetch` já descomprimiu o body.
+- **Proteção de telas em duas camadas:** `web/proxy.ts` faz só a checagem otimista (cookie presente); os layouts chamam `GET /me` no Nest, que é a checagem real. O guard global do Nest continua sendo a proteção de verdade.
+- **Senha:** mínimo de 10 caracteres. Sem `sendResetPassword`, o endpoint de reset do Better Auth fica desativado. Reset pelo script `reset-password` (lê a senha do stdin e encerra as sessões do usuário).
 
 ---
 
@@ -768,17 +796,21 @@ volumes:
 
 ## 14. Decisões em aberto
 
-| Tema | Opções | Consideração |
+Nenhuma no momento. Decididas:
+
+| Tema | Decisão | Motivo |
 |---|---|---|
-| **ORM** | Prisma ou Drizzle | Ambos têm adapter oficial do Better Auth. Prisma: DX mais polida, migrations maduras (atenção às mudanças do Prisma 7). Drizzle: mais leve, schema em TS, sem etapa de `generate`, queries próximas de SQL. Critério: usar o que já se conhece melhor |
-| **Uso** | Só o dono ou multiusuário | O schema já tem `user_id`. Se for só pessoal, o Better Auth poderia ser substituído por uma senha única via middleware; se for portfólio ou para outras pessoas, manter o Better Auth |
+| **ORM** | Prisma (7, com driver adapter `@prisma/adapter-pg`) | Escolha do autor; adapter oficial do Better Auth |
+| **Uso** | Multiusuário com cadastro restrito por allowlist | Mantém o Better Auth e o `user_id` do schema; permite convidar pessoas sem abrir o cadastro |
 
 ---
 
 ## 15. Futuro (fora do MVP)
 
 - **Atualização de status por e-mail:** implementação ainda não decidida. O modelo de atores em `events` e a proteção de decisões manuais na `transition()` já estão prontos para recebê-la.
-- **Fetcher da Gupy** (quando aparecer o primeiro link).
+- **Fetcher da Gupy** (API pública; até lá o generic lê bem a JSON-LD).
+- **Fetchers da InHire** (SPA: hoje cai em `empty`; há rotas públicas de API no bundle) **e da GeekHunter** (dados estruturados no payload do Next da página).
+- **Navegador headless**, só se SPAs variadas virarem a regra: num container próprio, numa rede só com saída para a internet, sem acesso a `api`/`db`/env, checando cada requisição do navegador contra a mesma lista de IPs bloqueados.
 - **Fetchers dedicados** para sites que exigem texto manual com frequência (ex: Workday, que tem um endpoint JSON por trás).
 - **Kanban** por status.
 - **Métricas** (taxa de resposta, tempo médio por etapa), o que pode exigir migrar o `stale` calculado para um status real `ghosted` via job.

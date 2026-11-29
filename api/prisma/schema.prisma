@@ -1,0 +1,144 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String       @id
+  name          String
+  email         String
+  emailVerified Boolean      @default(false)
+  image         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  llmSettings   LlmSettings?
+  applications  Application[]
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model LlmSettings {
+  userId      String   @id @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider    String
+  model       String
+  // iv (12 bytes) + auth tag (16 bytes) + ciphertext, AES-256-GCM.
+  apiKeyEnc   Bytes    @map("api_key_enc")
+  apiKeyLast4 String   @map("api_key_last4")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("llm_settings")
+}
+
+enum ActorType {
+  user
+  llm
+  mcp
+  script
+  job
+
+  @@map("actor_type")
+}
+
+model Application {
+  id          Int       @id @default(autoincrement())
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // 'linkedin' | 'other' (later 'gupy', 'inhire'...)
+  source      String
+  externalId  String    @map("external_id")
+  url         String
+  company     String
+  title       String
+  // Domain enums are text, validated by Zod (applications/application.constants.ts).
+  seniority   String?
+  contract    String?
+  location    String?
+  remote      String?
+  stack       String[]  @default([])
+  deadline    DateTime? @db.Date
+  // Written only by the create default and transition().
+  status      String    @default("saved")
+  appliedAt   DateTime? @map("applied_at") @db.Date
+  notes       String?
+  // { text }: the job text sent to the LLM.
+  raw         Json?
+  lastEventAt DateTime  @default(now()) @map("last_event_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  events      Event[]
+
+  @@unique([userId, source, externalId])
+  @@map("applications")
+}
+
+model Event {
+  id            Int         @id @default(autoincrement())
+  applicationId Int         @map("application_id")
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    String?     @map("from_status")
+  toStatus      String      @map("to_status")
+  actorType     ActorType   @map("actor_type")
+  actorName     String      @map("actor_name")
+  note          String?
+  metadata      Json?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([applicationId, createdAt(sort: Desc)])
+  @@map("events")
+}
