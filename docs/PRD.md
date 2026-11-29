@@ -67,7 +67,11 @@
 
 ### RF01 — Autenticação
 - Usuário faz login com email e senha.
-- Todas as telas e endpoints, exceto login, exigem sessão.
+- Cadastro em `/signup`, restrito a uma allowlist de emails configurada no `api` (`ALLOWED_SIGNUP_EMAILS`). Sem verificação de email.
+- Logout pelo header do app.
+- Troca de senha em `/settings`, exigindo a senha atual; as outras sessões são encerradas.
+- Sem "esqueci a senha" pela UI (não há envio de email no MVP): o reset é feito por um script no container do `api`.
+- Todas as telas e endpoints, exceto login e cadastro, exigem sessão.
 
 ### RF02 — Importar vaga por link
 - Tela com um input de texto para o link da vaga.
@@ -573,9 +577,10 @@ O service monta o `case`/`where` a partir desse mapa e devolve `stale: boolean` 
 | Rota | Conteúdo |
 |---|---|
 | `/login` | Login com email e senha |
+| `/signup` | Cadastro (só emails da allowlist) |
 | `/` | Lista de candidaturas + botão "Importar vaga" |
 | `/import` | Input de link → formulário de revisão → salvar |
-| `/settings` | Provider, modelo e API key da LLM |
+| `/settings` | Troca de senha; provider, modelo e API key da LLM |
 
 ### Lista de candidaturas
 
@@ -625,6 +630,15 @@ O service monta o `case`/`where` a partir desse mapa e devolve `stale: boolean` 
   - `baseURL` e `trustedOrigins` apontando para o **domínio público do Next**, não para `http://api:3000`.
 - Rotas `/auth/*` passam pelo mesmo proxy BFF; o repasse de `cookie`/`Set-Cookie` é essencial.
 - `applications.user_id` e `llm_settings.user_id` referenciam a tabela `user` do Better Auth.
+
+### Decisões de implementação
+
+- **`basePath: '/auth'`** no Better Auth: o browser chama `/api/auth/*` no domínio do Next, o BFF tira o `/api` e o Nest recebe `/auth/*`. No client, `createAuthClient({ basePath: '/api/auth' })`, sem `baseURL` (usa a origem atual). Consequência: URLs montadas pelo próprio Better Auth (callbacks, links em email) apontariam para `/auth/*`, que o Next não serve. Nenhum fluxo do MVP usa isso; se um plugin futuro precisar, rotear também `/auth/*` no Next.
+- **Allowlist de cadastro** num `databaseHooks.user.create.before`: email fora da lista → `403 { code: 'EMAIL_NOT_ALLOWED' }`. Risco aceito: sem verificação de email, quem souber um email da lista pode cadastrá-lo antes do dono; por isso a conta deve ser criada logo após o deploy. A resposta também revela se um email está na lista (403 vs. 200/`USER_ALREADY_EXISTS`), o que é aceito pelo mesmo motivo.
+- **Rate limit** do Better Auth ligado, com 5 req/min em `/sign-in/email`, `/sign-up/email` e `/change-password`. Ele usa o IP do `x-forwarded-for`, que precisa ter **um único IP**: com vários (ou nenhum, fora de dev) ele cai num balde compartilhado por todos os clientes. Por isso o BFF repassa só a entrada mais à direita, a adicionada pelo Caddy.
+- **O BFF repassa** `cookie`, `content-type`, `accept`, `origin` (checagem de CSRF do Better Auth contra `trustedOrigins`), `user-agent` e o último IP do `x-forwarded-for`; na volta, preserva cada `Set-Cookie` e descarta `content-encoding`/`content-length`, porque o `fetch` já descomprimiu o body.
+- **Proteção de telas em duas camadas:** `web/proxy.ts` faz só a checagem otimista (cookie presente); os layouts chamam `GET /me` no Nest, que é a checagem real. O guard global do Nest continua sendo a proteção de verdade.
+- **Senha:** mínimo de 10 caracteres. Sem `sendResetPassword`, o endpoint de reset do Better Auth fica desativado. Reset pelo script `reset-password` (lê a senha do stdin e encerra as sessões do usuário).
 
 ---
 
@@ -768,10 +782,12 @@ volumes:
 
 ## 14. Decisões em aberto
 
-| Tema | Opções | Consideração |
+Nenhuma no momento. Decididas:
+
+| Tema | Decisão | Motivo |
 |---|---|---|
-| **ORM** | Prisma ou Drizzle | Ambos têm adapter oficial do Better Auth. Prisma: DX mais polida, migrations maduras (atenção às mudanças do Prisma 7). Drizzle: mais leve, schema em TS, sem etapa de `generate`, queries próximas de SQL. Critério: usar o que já se conhece melhor |
-| **Uso** | Só o dono ou multiusuário | O schema já tem `user_id`. Se for só pessoal, o Better Auth poderia ser substituído por uma senha única via middleware; se for portfólio ou para outras pessoas, manter o Better Auth |
+| **ORM** | Prisma (7, com driver adapter `@prisma/adapter-pg`) | Escolha do autor; adapter oficial do Better Auth |
+| **Uso** | Multiusuário com cadastro restrito por allowlist | Mantém o Better Auth e o `user_id` do schema; permite convidar pessoas sem abrir o cadastro |
 
 ---
 
