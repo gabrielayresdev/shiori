@@ -218,7 +218,7 @@ create table applications (
   status         text not null default 'saved',
   applied_at     date,
   notes          text,
-  raw            jsonb,                  -- conteúdo bruto da fonte, para reprocessar
+  raw            jsonb,                  -- { text }: o texto enviado à LLM (até 20k caracteres)
   last_event_at  timestamptz not null default now(),
   created_at     timestamptz not null default now(),
   unique (user_id, source, external_id)
@@ -226,7 +226,8 @@ create table applications (
 ```
 
 - **Dedup** pelo trio `(user_id, source, external_id)`, não pela URL crua: a mesma vaga chega com URLs diferentes (`/jobs/view/123`, `?trackingId=...`, `?currentJobId=123`).
-- Para fontes sem ID, `external_id` = URL normalizada (sem query string, sem barra final, em minúsculas).
+- Para fontes sem ID, `external_id` = URL normalizada: host em minúsculas e sem `www.`, path como veio (há IDs que diferenciam maiúsculas) e sem barra final, sem `#fragmento`, sem esquema, removendo **só os parâmetros de rastreamento** (`utm_*`, `gclid`, `fbclid`, `trackingId`, `ref`...) e ordenando os restantes. Sites que identificam a vaga pela query (`?id=1`) gerariam um 409 falso se a query inteira fosse removida.
+- `external_id` é calculado a partir da **URL colada**, não da URL final após redirects: é determinístico e permite checar a dedup antes do fetch.
 - `last_event_at` é desnormalizado e atualizado **somente** pela `transition()`.
 
 ### `events`
@@ -274,9 +275,9 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | Método | Rota | Descrição |
 |---|---|---|
 | `*` | `/auth/*` | Rotas do Better Auth |
-| `POST` | `/extract` | `{ url }` ou `{ text }` → `JobData` + `source` + `externalId`. **Não salva** |
+| `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
-| `GET` | `/applications` | Lista com `stale`/`expired` calculados. Query: `status`, `hideStale`, `deadlineWithin` |
+| `GET` | `/applications` | Lista com `stale`/`expired` calculados. Query: `status`, `hideStale`, `deadlineWithin`. Hoje (RF04) é mínima: `{ applications: [{ id, company, title, status, url, createdAt }] }` |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status |
 | `GET` | `/applications/:id/events` | Timeline da candidatura (carregada ao expandir a linha) |
 | `POST` | `/applications/:id/transitions` | `{ to, note? }` → muda status via `transition()` |
@@ -290,12 +291,18 @@ Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: '
 
 | Status | Quando | Ação no front |
 |---|---|---|
-| `409` | Vaga já salva | Avisar e mostrar link para a candidatura existente |
-| `422 { reason: 'blocked' }` | 429/403/999, authwall | Abrir textarea para colar o texto |
+| `409 { reason: 'duplicate', applicationId }` | Vaga já salva | Avisar e mostrar link para a candidatura existente |
+| `422 { reason: 'blocked' }` | 401/403/429/999, desafio anti-bot, authwall | Abrir textarea para colar o texto |
 | `422 { reason: 'empty' }` | Texto útil < ~300 caracteres (página em JS) | Abrir textarea para colar o texto |
-| `422 { reason: 'extraction_failed' }` | Zod falhou após os retries | Abrir formulário vazio para preencher manualmente |
-| `400` | URL inválida ou bloqueada pela proteção de SSRF | Mostrar erro |
-| `412` | LLM não configurada | Redirecionar para as configurações |
+| `422 { reason: 'not_found' }` | 404/410 | Abrir textarea ("pode ter sido removida") |
+| `422 { reason: 'unreachable' }` | DNS, timeout, 5xx, não-HTML, > 3 MB, redirects demais | Abrir textarea para colar o texto |
+| `422 { reason: 'extraction_failed', text }` | Zod falhou após os retries; `text` é o texto da vaga, salvo junto no preenchimento manual | Abrir formulário vazio para preencher manualmente |
+| `422 { reason: 'invalid_api_key' }` | O provider recusou a chave salva | Avisar e mostrar link para as configurações |
+| `502 { reason: 'llm_unavailable' }` | 429/5xx/timeout do provider | Mostrar "tente de novo" |
+| `400 { reason: 'invalid_url' }` | URL inválida, bloqueada pela proteção de SSRF, ou link do LinkedIn sem id de vaga | Mostrar erro |
+| `412 { reason: 'llm_not_configured' }` | LLM não configurada (ou chave ilegível) | Avisar e mostrar link para as configurações |
+
+O `POST /applications` também responde `409 { reason: 'duplicate', applicationId }` quando perde uma corrida com outro salvamento da mesma vaga.
 
 ---
 
@@ -306,22 +313,24 @@ Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: '
 ### Fluxo
 
 ```
-POST /extract { url }
-  1. Validar URL (Zod + proteção de SSRF)
-  2. resolver.resolve(url) → fetcher da fonte
-  3. externalId = fetcher.externalId(url)
-  4. Dedup por (user_id, source, externalId) → 409 se existir
-  5. text = fetcher.fetch(url)              → texto pronto para a LLM
-  6. extractor = llmFactory.forUser(userId)
-  7. data = extractor.extract(text)         → Zod + retries
-  8. return { data, source, externalId }
+POST /extract { url, text? }
+  1. Validar o body (Zod); URL http(s)
+  2. extractor = llmFactory.forUser(userId)  → 412 antes de gastar um fetch
+  3. resolver.resolve(url) → fetcher da fonte
+  4. externalId = fetcher.externalId(url)    → sem rede
+  5. Dedup por (user_id, source, externalId) → 409 se existir
+  6. text = fetcher.fetch(url)               → safeFetch (SSRF, timeout, limite); texto para a LLM
+  7. data = extractor.extract(text)          → Zod + retries
+  8. return { data, source, externalId, text }
 
-POST /applications { ...dados revisados }
-  9. Salvar com status 'saved'
- 10. transition() registra o evento inicial (actor_type 'user')
+POST /applications { ...dados revisados, url, notes?, rawText? }
+  9. source/externalId recalculados pela url (o que o front mandar é ignorado)
+ 10. Numa transação: insert com o default 'saved' + evento inicial via insertEvent() (actor_type 'user')
 ```
 
-Com `{ text }` no lugar de `{ url }`, os passos 2–5 são pulados: `source = 'other'` e `externalId` vem da URL informada no formulário, se houver.
+Com `text`, só o passo 6 é pulado: `source`/`externalId` continuam vindo do resolver pela URL, que é sempre obrigatória. Assim, uma vaga do LinkedIn importada por texto e depois pelo link não vira duplicata. O texto enviado à LLM é salvo em `applications.raw.text`.
+
+A criação não passa pela `transition()`: o default `saved` não é uma mudança de status e o evento inicial não tem `from`. A `transition()` (RF07) reusa o mesmo `insertEvent()`.
 
 ### Fetchers
 
@@ -360,7 +369,8 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
 
 #### LinkedIn
 
-- `canHandle`: hostname `linkedin.com`.
+- `canHandle`: hostname `linkedin.com` ou terminado em `.linkedin.com`.
+- `externalId` sem id (perfil, empresa, feed) → `400 invalid_url`: não há o que importar, e o generic só bateria no authwall.
 - `externalId`: `job_id` de `/jobs/view/{id}` ou do parâmetro `?currentJobId={id}`.
 - `fetch`: `GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}` (endpoint público, sem login).
   - Status diferente de 200, authwall ou HTML sem título → erro `blocked`.
@@ -374,11 +384,11 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
 
 #### Generic
 
-1. `fetch` com timeout (~10s), User-Agent de navegador e checagem de `content-type: text/html`.
+1. `safeFetch` (`common/safe-fetch.ts`): IP checado na conexão (rebinding), redirects manuais revalidados (máx. 5), timeout de 10 s, limite de 3 MB, `content-type` HTML, charset detectado. 401/403/429/999 ou desafio anti-bot → `blocked`; 404/410 → `not_found`; outros erros → `unreachable`.
 2. **JSON-LD primeiro:** procurar `<script type="application/ld+json">` com `@type: JobPosting`. Se achar, usar os campos dele (`title`, `hiringOrganization.name`, `jobLocation`, `employmentType`, `validThrough`, `description`) para montar o texto de entrada da LLM, no formato "Dados da fonte + Descrição". O JSON-LD só melhora a entrada; não substitui a LLM.
-3. **Sem JSON-LD, limpar o HTML** para obter o texto de entrada: `@mozilla/readability` + `jsdom`; fallback com `cheerio`, removendo `script, style, nav, header, footer` e pegando o texto de `main`/`article`/`body`.
-4. **Truncar** em ~15–20 mil caracteres.
-5. **Menos de ~300 caracteres úteis** → erro `empty`: provavelmente a página renderiza via JS. Sem Playwright no MVP; se um site específico exigir texto manual com frequência, criar um fetcher dedicado para ele.
+3. **Sem JSON-LD (ou com descrição < 300 caracteres), limpar o HTML só com `cheerio`**: remover `script, style, nav, header, footer, aside, form, button, dialog`, elementos ocultos e roles de navegação, pegar o texto de `main`/`article`/`body`, quebrar linha nos blocos e descartar linhas repetidas. Readability/jsdom foram testados em páginas reais e descartados: perderam cargo, empresa, modelo e contrato (justamente os campos que importam), deram `null` em SPA e são de 10 a 20× mais lentos.
+4. **Truncar** em 20 mil caracteres.
+5. **Menos de 300 caracteres úteis** → erro `empty`: provavelmente a página renderiza via JS. Sem navegador headless no MVP (executaria JS arbitrário no `api`, contornaria a proteção de SSRF e conflita com `cap_drop: [ALL]`); se um site específico exigir texto manual com frequência, criar um fetcher dedicado que chame a API JSON dele.
 
 ### Formato do texto enviado à LLM
 
@@ -415,6 +425,7 @@ export const JobData = z.object({
   remote: z.enum(['remote', 'hybrid', 'onsite']).nullable(),
   stack: z.array(z.string()),
   deadline: z.string().date().nullable(),
+  notes: z.string().nullable(), // resumo em português do que os outros campos não cobrem (salário, benefícios, requisitos, processo); preenche as notas do formulário
 });
 export type JobData = z.infer<typeof JobData>;
 ```
@@ -431,9 +442,8 @@ api/src/extraction/
   job-data.schema.ts
   llm-job-adapter.port.ts
   adapters/
-    openai.adapter.ts
-    anthropic.adapter.ts
-    mock.adapter.ts
+    gemini.adapter.ts      # openai/anthropic depois
+  prompt.ts
   validated-extractor.ts
   llm-adapter.factory.ts
   extraction.module.ts
@@ -797,7 +807,9 @@ Nenhuma no momento. Decididas:
 ## 15. Futuro (fora do MVP)
 
 - **Atualização de status por e-mail:** implementação ainda não decidida. O modelo de atores em `events` e a proteção de decisões manuais na `transition()` já estão prontos para recebê-la.
-- **Fetcher da Gupy** (quando aparecer o primeiro link).
+- **Fetcher da Gupy** (API pública; até lá o generic lê bem a JSON-LD).
+- **Fetchers da InHire** (SPA: hoje cai em `empty`; há rotas públicas de API no bundle) **e da GeekHunter** (dados estruturados no payload do Next da página).
+- **Navegador headless**, só se SPAs variadas virarem a regra: num container próprio, numa rede só com saída para a internet, sem acesso a `api`/`db`/env, checando cada requisição do navegador contra a mesma lista de IPs bloqueados.
 - **Fetchers dedicados** para sites que exigem texto manual com frequência (ex: Workday, que tem um endpoint JSON por trás).
 - **Kanban** por status.
 - **Métricas** (taxa de resposta, tempo médio por etapa), o que pode exigir migrar o `stale` calculado para um status real `ghosted` via job.

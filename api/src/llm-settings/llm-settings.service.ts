@@ -1,19 +1,40 @@
-import { Injectable } from '@nestjs/common';
-import { encryptSecret } from '../common/crypto.js';
+import { Injectable, Logger } from '@nestjs/common';
+import { decryptSecret, encryptSecret } from '../common/crypto.js';
 import { ApiKeyRequiredError } from '../common/errors.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { KEY_VALIDATORS } from './key-validators.js';
+import { PROVIDERS, type Provider } from './llm-models.js';
 import type { SaveLlmSettings } from './llm-settings.schema.js';
+
+export type DecryptedLlmSettings = { provider: Provider; model: string; apiKey: string };
 
 // What the frontend may see: never the key, only its last 4 characters.
 const PUBLIC_FIELDS = { provider: true, model: true, apiKeyLast4: true, updatedAt: true } as const;
 
 @Injectable()
 export class LlmSettingsService {
+  private readonly logger = new Logger(LlmSettingsService.name);
+
   constructor(private readonly prisma: PrismaClient) {}
 
   get(userId: string) {
     return this.prisma.llmSettings.findUnique({ where: { userId }, select: PUBLIC_FIELDS });
+  }
+
+  // The provider, model and decrypted key, for LlmAdapterFactory only: never
+  // expose this through a controller and never log its result. Null when there
+  // are no settings or the key can't be decrypted (e.g. the master key changed).
+  async getDecrypted(userId: string): Promise<DecryptedLlmSettings | null> {
+    const row = await this.prisma.llmSettings.findUnique({ where: { userId } });
+    if (!row) return null;
+    if (!(PROVIDERS as readonly string[]).includes(row.provider)) return null;
+    try {
+      const apiKey = decryptSecret(row.apiKeyEnc, userId);
+      return { provider: row.provider as Provider, model: row.model, apiKey };
+    } catch {
+      this.logger.warn('Could not decrypt the stored LLM API key');
+      return null;
+    }
   }
 
   async save(userId: string, { provider, model, apiKey }: SaveLlmSettings) {

@@ -6,6 +6,10 @@ import { DomainError } from './errors.js';
 @Catch(DomainError)
 export class DomainErrorFilter implements ExceptionFilter {
   catch(error: DomainError, host: ArgumentsHost) {
-    host.switchToHttp().getResponse<Response>().status(error.status).json({ reason: error.reason });
+    host
+      .switchToHttp()
+      .getResponse<Response>()
+      .status(error.status)
+      .json({ ...error.details, reason: error.reason });
   }
 }

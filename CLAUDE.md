@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only).
+Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only), RF02–RF04 (job import by link or pasted text, LinkedIn and generic fetchers, save with a minimal list on `/`; plan and decisions in `docs/job-import.md`).
 
 ## Commands
 
@@ -73,15 +73,15 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 **`JobData` Zod schema is duplicated** in `api/src/extraction/job-data.schema.ts` and in the web app. Change both together.
 
-**Status changes go through `transition()` only.** It validates against the `TRANSITIONS` map, blocks a non-`user` actor from moving an application out of a user-set `rejected`/`offer`, updates `status`, `last_event_at` and `applied_at`, and inserts an `events` row, all in one transaction. Nothing else may write `applications.status` or `last_event_at`. `PATCH /applications/:id` edits fields but never the status.
+**Status changes go through `transition()` only.** It validates against the `TRANSITIONS` map, blocks a non-`user` actor from moving an application out of a user-set `rejected`/`offer`, updates `status`, `last_event_at` and `applied_at`, and inserts an `events` row, all in one transaction. Nothing else may write `applications.status` or `last_event_at`. `PATCH /applications/:id` edits fields but never the status. The one exception is creating an application: the row takes the DB defaults (`saved`, `now()`) and the initial event (no `from`) is written with `insertEvent()` (`applications/events.ts`), which `transition()` will reuse.
 
 **`stale` and `expired` are computed at query time** from `STALE_AFTER_DAYS` and `deadline`. They are never stored and never become statuses.
 
-**Dedup** uses `(user_id, source, external_id)`, never the raw URL. When a source has no ID, `external_id` is the normalized URL (no query string, no trailing slash, lowercase).
+**Dedup** uses `(user_id, source, external_id)`, never the raw URL. When a source has no ID, `external_id` is the normalized URL (`job-sources/normalize-url.ts`: lowercase host without `www.`, path as is, no trailing slash, no scheme or fragment, only tracking params removed and the rest sorted), computed from the pasted URL, not the final one after redirects. `POST /applications` recomputes `source`/`external_id` from the URL and ignores the client.
 
 ## Security requirements
 
-- Run SSRF protection before **any** outbound fetch of a user-supplied URL: resolve DNS, block private, loopback, link-local and metadata ranges, and allow only http/https. Also apply a timeout and a response size limit.
+- Run SSRF protection before **any** outbound fetch of a user-supplied URL: resolve DNS, block private, loopback, link-local and metadata ranges, and allow only http/https. Also apply a timeout and a response size limit. `common/safe-fetch.ts` does all of this (the IP check runs in the socket's DNS lookup, so it also covers redirects and rebinding) and is the only allowed path for such fetches.
 - LLM API keys are encrypted with AES-256-GCM (IV + auth tag + ciphertext in `api_key_enc`). The master key exists only in the `api` env. The key never goes back to the frontend (only `api_key_last4`) and is never logged, and neither is the whole settings object.
 - Env files are per service (`.env.web`, `.env.api`, `.env.db`). `web` never gets DB credentials or the master key.
 - Containers run as `node`, `read_only`, with `cap_drop: [ALL]`. Never mount `docker.sock`. Pin a patched Node base image (see PRD §13 for the Brotli CVE that affects the generic fetcher).
