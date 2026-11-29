@@ -1,4 +1,5 @@
 // Translations of backend codes to the Portuguese shown on the site.
+import type { Contract, Remote, Seniority, Status } from '@/lib/job-data';
 
 export const AUTH_ERROR_LABEL: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: 'Email ou senha incorretos.',
@@ -40,4 +41,59 @@ const GENERIC_SAVE_ERROR = 'Não foi possível salvar. Tente de novo.';
 export function llmSettingsErrorMessage(body: { reason?: string; code?: string }): string {
   const key = body.reason ?? body.code;
   return (key && LLM_SETTINGS_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
+export const STATUS_LABEL: Record<Status, string> = {
+  saved: 'Salva',
+  applied: 'Aplicada',
+  in_process: 'Em processo',
+  interview: 'Entrevista',
+  offer: 'Proposta',
+  rejected: 'Reprovada',
+};
+
+export const SENIORITY_LABEL: Record<Seniority, string> = {
+  intern: 'Estágio',
+  junior: 'Júnior',
+  mid: 'Pleno',
+  senior: 'Sênior',
+};
+
+export const CONTRACT_LABEL: Record<Contract, string> = {
+  clt: 'CLT',
+  pj: 'PJ',
+  internship: 'Estágio',
+  temporary: 'Temporário',
+  other: 'Outro',
+};
+
+export const REMOTE_LABEL: Record<Remote, string> = {
+  remote: 'Remoto',
+  hybrid: 'Híbrido',
+  onsite: 'Presencial',
+};
+
+export const EXTRACT_ERROR_LABEL: Record<string, string> = {
+  invalid_url: 'Link inválido. Confira o endereço da vaga.',
+  blocked: 'O site bloqueou a leitura automática. Cole o texto da vaga abaixo.',
+  empty: 'Não deu para ler a vaga nesta página (ela depende de JavaScript). Cole o texto abaixo.',
+  not_found:
+    'A página da vaga não foi encontrada; ela pode ter sido removida. Se ainda tiver o texto, cole abaixo.',
+  unreachable:
+    'Não foi possível acessar o site agora. Cole o texto da vaga abaixo ou tente de novo.',
+  extraction_failed:
+    'Não foi possível extrair os dados automaticamente. Preencha os campos manualmente.',
+  llm_not_configured: 'Configure o modelo de LLM antes de importar vagas.',
+  invalid_api_key: 'A chave de API foi recusada pelo provedor. Atualize-a nas configurações.',
+  llm_unavailable: 'O provedor de LLM não respondeu. Tente de novo em instantes.',
+  invalid_body: 'Dados inválidos. Confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+};
+
+const GENERIC_EXTRACT_ERROR = 'Não foi possível concluir. Tente de novo.';
+
+// Same shape as llmSettingsErrorMessage: { reason } from the API, { code } from the BFF.
+export function extractErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && EXTRACT_ERROR_LABEL[key]) || GENERIC_EXTRACT_ERROR;
 }

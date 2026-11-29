@@ -1,0 +1,111 @@
+import { z } from 'zod';
+
+// Mirrors api/src/applications/application.constants.ts.
+export const STATUSES = [
+  'saved',
+  'applied',
+  'in_process',
+  'interview',
+  'offer',
+  'rejected',
+] as const;
+export const SENIORITIES = ['intern', 'junior', 'mid', 'senior'] as const;
+export const CONTRACTS = ['clt', 'pj', 'internship', 'temporary', 'other'] as const;
+export const REMOTES = ['remote', 'hybrid', 'onsite'] as const;
+
+export type Status = (typeof STATUSES)[number];
+export type Seniority = (typeof SENIORITIES)[number];
+export type Contract = (typeof CONTRACTS)[number];
+export type Remote = (typeof REMOTES)[number];
+
+// Duplicated from api/src/extraction/job-data.schema.ts: change both together.
+export const JobDataSchema = z.object({
+  company: z.string(),
+  title: z.string(),
+  seniority: z.enum(SENIORITIES).nullable(),
+  contract: z.enum(CONTRACTS).nullable(),
+  location: z.string().nullable(),
+  remote: z.enum(REMOTES).nullable(),
+  stack: z.array(z.string()),
+  deadline: z.iso.date().nullable(),
+});
+
+export type JobData = z.infer<typeof JobDataSchema>;
+
+// POST /api/extract 200 response.
+export type ExtractResult = { data: JobData; source: string; externalId: string; text: string };
+
+// GET /api/applications item.
+export type ApplicationListItem = {
+  id: number;
+  company: string;
+  title: string;
+  status: Status;
+  url: string;
+  createdAt: string;
+};
+
+// Max length of the job text kept with the application (same as the API).
+export const MAX_RAW_TEXT = 20_000;
+
+// Selects use '' for "not informed".
+const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.union([z.enum(values), z.literal('')]);
+
+// Review form. Mirrors the limits of CreateApplicationSchema in the API.
+export const JobFormSchema = z.object({
+  company: z
+    .string()
+    .trim()
+    .min(1, 'Informe a empresa.')
+    .max(200, 'A empresa pode ter no máximo 200 caracteres.'),
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Informe o cargo.')
+    .max(200, 'O cargo pode ter no máximo 200 caracteres.'),
+  seniority: optionalEnum(SENIORITIES),
+  contract: optionalEnum(CONTRACTS),
+  remote: optionalEnum(REMOTES),
+  location: z.string().trim().max(200, 'O local pode ter no máximo 200 caracteres.'),
+  // Comma-separated; turned into an array on submit.
+  stack: z
+    .string()
+    .refine((value) => parseStack(value).length <= 30, 'Informe no máximo 30 tecnologias.')
+    .refine(
+      (value) => parseStack(value).every((item) => item.length <= 50),
+      'Cada tecnologia pode ter no máximo 50 caracteres.',
+    ),
+  deadline: z.union([z.iso.date('Data inválida.'), z.literal('')]),
+  notes: z.string().trim().max(5000, 'As notas podem ter no máximo 5000 caracteres.'),
+});
+
+export type JobForm = z.infer<typeof JobFormSchema>;
+
+// Splits on commas, trims and drops case-insensitive duplicates.
+export function parseStack(value: string): string[] {
+  const seen = new Set<string>();
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => {
+      const key = item.toLowerCase();
+      if (!item || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+export function jobDataToForm(data: JobData | null): JobForm {
+  return {
+    company: data?.company ?? '',
+    title: data?.title ?? '',
+    seniority: data?.seniority ?? '',
+    contract: data?.contract ?? '',
+    remote: data?.remote ?? '',
+    location: data?.location ?? '',
+    stack: data?.stack.join(', ') ?? '',
+    deadline: data?.deadline ?? '',
+    notes: '',
+  };
+}
