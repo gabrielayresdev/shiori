@@ -10,7 +10,7 @@ async function readPassword(prompt: string): Promise<string> {
     // Piped input (e.g. `echo pw | ...`): take the first line; closed stdin gives ''.
     let input = '';
     for await (const chunk of process.stdin) input += String(chunk);
-    return input.split('\n')[0] ?? '';
+    return input.split(/\r?\n/)[0] ?? '';
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   // Hide the typed characters: print the prompt once, then swallow the echo.
