@@ -52,6 +52,9 @@
 - Gráfico de atividade diária na tela inicial, no estilo do gráfico de contribuições do GitHub
 - Configuração do provider/modelo de LLM e da API key pela própria interface
 - Deploy em containers numa VPS
+- Lista de tarefas simples na tela inicial
+- Contatos de recrutadores por candidatura, extraídos pela LLM quando a vaga traz e editáveis depois
+- Avaliação do currículo contra uma vaga salva, via LLM, a partir de um PDF enviado
 
 ### Fora
 
@@ -60,7 +63,7 @@
 - Agregação/crawling automático de vagas
 - Kanban
 - Testes automatizados
-- Matching de vagas com perfil
+- Recomendação automática de vagas pelo perfil (a avaliação do RF13 é sob demanda, uma vaga por vez)
 
 ---
 
@@ -144,6 +147,37 @@
 - O dia é a data em `America/Sao_Paulo`, como no RF08.
 - No mobile, o gráfico rola na horizontal e abre mostrando as semanas mais recentes.
 
+### RF11 — Lista de tarefas
+- Na `/`, entre o gráfico de atividade e a tabela, um card com uma lista de tarefas do usuário. Cada tarefa tem só um título e se está feita.
+- As tarefas são globais, sem ligação com uma candidatura.
+- Um input "Nova tarefa" adiciona com Enter. Um checkbox marca e desmarca. Um botão remove a tarefa.
+- As pendentes vêm primeiro, na ordem em que foram criadas. As feitas vão para o fim, riscadas. "Limpar concluídas" remove todas as feitas de uma vez.
+- Marcar uma tarefa não conta no gráfico de atividade.
+
+### RF12 — Contatos de recrutadores
+- Uma candidatura tem zero ou mais contatos: nome, cargo (ex.: "Tech Recruiter", "Gestor"), email, LinkedIn e uma nota livre. Cada contato precisa de pelo menos nome, email ou LinkedIn.
+- Na importação, a LLM extrai os contatos que a vaga citar explicitamente (ex.: "envie o currículo para fulana@empresa.com"). Eles aparecem numa lista editável no formulário de revisão e são salvos junto com a candidatura.
+- Na linha expandida, os contatos aparecem nos detalhes e podem ser adicionados, editados e removidos a qualquer momento. As candidaturas salvas antes deste RF ganham contatos só assim.
+- O email abre o cliente de email (`mailto:`), e o LinkedIn abre numa nova aba.
+- Mudar contatos não é mudança de status: não gera evento nem altera a "última atualização".
+
+### RF13 — Avaliação de currículo
+- Na linha expandida, uma área para soltar (ou escolher) o currículo em PDF e um botão "Avaliar".
+- O sistema extrai o texto do PDF e pede à LLM uma avaliação dura, no papel de um tech recruiter fazendo triagem, do currículo contra os dados e o texto salvos daquela vaga. O PDF não é guardado: ficam salvos o texto extraído e a avaliação.
+- A avaliação traz:
+  - **veredito**: passa, talvez ou não passa na triagem, numa frase direta;
+  - **nota de aderência** de 0 a 10, com uma justificativa curta (5 é mediano; 8+ só com evidência forte em todos os requisitos obrigatórios);
+  - **requisitos** da vaga (obrigatório, desejável ou implícito), cada um com a evidência no currículo (citação literal ou nenhuma) e a força dela (forte, fraca ou ausente);
+  - **red flags**, do mais grave ao menos grave;
+  - **palavras-chave** da vaga que um ATS buscaria e o currículo não tem;
+  - até 3 **pontos fortes** para esta vaga;
+  - até 5 **reescritas** de bullets do currículo ("antes → depois"), só com fatos do currículo, marcando `[PREENCHER: …]` onde faltar dado;
+  - **perguntas** que um entrevistador faria para testar os pontos fracos.
+- Ao lado da área de upload, quando já houver avaliação, um card com a nota, o veredito e a data da última ("6/10 · Talvez · há 2 dias"). Clicar abre um modal com a avaliação completa e, no fim, o texto extraído do currículo (recolhível).
+- Avaliar de novo cria uma nova avaliação. A tela mostra só a última, mas as anteriores ficam salvas.
+- Só PDF com texto, de até 1 MB. PDF escaneado (sem texto) dá erro claro.
+- A avaliação pode levar até cerca de um minuto. O botão mostra o progresso e avisa disso.
+
 ---
 
 ## 4. Arquitetura
@@ -209,10 +243,14 @@ Organização **por feature**, não por camada:
 ```
 api/src/
   auth/            # Better Auth
-  applications/    # CRUD, listagem, transições de status, eventos
+  applications/    # CRUD, listagem, transições de status, eventos, contatos
   job-sources/     # fetchers por fonte + resolver
-  extraction/      # adapters de LLM + validação + factory
+  llm/             # port, adapters por provider, factory, geração validada
+  extraction/      # extração de vaga (prompt + schema), sobre llm/
+  resume-review/   # texto do PDF + avaliação (prompt + schema), sobre llm/
+  todos/           # lista de tarefas
   llm-settings/    # configuração de provider/modelo/chave por usuário
+  activity/        # gráfico de atividade
   common/          # env validado, erros, filtros, utilitários (SSRF, crypto)
 ```
 
@@ -291,6 +329,58 @@ create table llm_settings (
 );
 ```
 
+### `todos`
+
+```sql
+create table todos (
+  id          serial primary key,
+  user_id     text not null references "user"(id) on delete cascade,
+  title       text not null,           -- 1–200 caracteres
+  done        boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+create index on todos (user_id);
+```
+
+### `contacts`
+
+```sql
+create table contacts (
+  id              serial primary key,
+  application_id  int not null references applications(id) on delete cascade,
+  name            text,
+  role            text,
+  email           text,
+  linkedin_url    text,                -- só https://linkedin.com ou um subdomínio (www., br....)
+  notes           text,
+  created_at      timestamptz not null default now()
+);
+
+create index on contacts (application_id);
+```
+
+- "Pelo menos nome, email ou LinkedIn" é validado no service, não no banco: no `POST` sobre o corpo, no `PATCH` sobre a linha salva já mesclada com o patch.
+
+### `resume_reviews`
+
+```sql
+create table resume_reviews (
+  id              serial primary key,
+  application_id  int not null references applications(id) on delete cascade,
+  resume_text     text not null,       -- texto extraído do PDF (até 20k caracteres)
+  verdict         text not null,       -- 'pass' | 'maybe' | 'fail' (copiado de result)
+  score           smallint not null,   -- 0–10 (copiado de result)
+  result          jsonb not null,      -- ResumeReview validado pelo Zod
+  model           text not null,       -- modelo que gerou
+  created_at      timestamptz not null default now()
+);
+
+create index on resume_reviews (application_id, created_at desc);
+```
+
+- `verdict` e `score` são copiados para colunas para o card ler sem abrir o `result`.
+
 ---
 
 ## 6. API
@@ -301,18 +391,43 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 |---|---|---|
 | `*` | `/auth/*` | Rotas do Better Auth |
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
-| `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
+| `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial. Aceita `contacts: [{ name, role, email, linkedinUrl, notes }]`, salvos na mesma transação |
 | `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
 | `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`group by`) sobre `events` das candidaturas do usuário |
 | `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }] }`: as mudanças de status do dia, da mais recente à mais antiga. `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
-| `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`). Carregado ao expandir a linha |
+| `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null`. Carregado ao expandir a linha |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
 | `POST` | `/applications/:id/transitions` | `{ to, note? }` (nota até 2000 caracteres) → `201 { event }`, via `transition()` |
+| `POST` | `/applications/:id/contacts` | `{ name?, role?, email?, linkedinUrl?, notes? }` → `201 { contact }` |
+| `PATCH` | `/contacts/:id` | Mesmos campos, parciais → `{ contact }` |
+| `DELETE` | `/contacts/:id` | `204` |
+| `POST` | `/applications/:id/resume-reviews` | `multipart/form-data` com `file` (PDF) → `201 { review: { id, verdict, score, createdAt } }`. Síncrono |
+| `GET` | `/resume-reviews/:id` | `{ review: { id, verdict, score, result, resumeText, model, createdAt } }` |
+| `GET` | `/todos` | `{ todos: [{ id, title, done, createdAt }] }`: pendentes, depois as feitas, cada grupo por `created_at` |
+| `POST` | `/todos` | `{ title }` → `201 { todo }` |
+| `PATCH` | `/todos/:id` | `{ done }` → `{ todo }` |
+| `DELETE` | `/todos/:id` | `204` |
+| `DELETE` | `/todos?done=1` | Remove as feitas → `204` |
 | `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
 
 Erros de `GET /applications/:id` e `POST /applications/:id/transitions`: `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_transition' }` (fora do `TRANSITIONS`, status mudou no meio ou decisão manual protegida).
+
+`contacts` e `resume_reviews` não têm `user_id`: as rotas por id (`/contacts/:id`, `/resume-reviews/:id`) filtram pela candidatura dona (`application.user_id` = usuário da sessão), e o que é de outro usuário dá 404 como se não existisse. `todos` filtra pelo próprio `user_id`.
+
+Erros dos contatos, tarefas e avaliações: `400 { reason: 'invalid_body' }`, `404 { reason: 'application_not_found' | 'contact_not_found' | 'todo_not_found' | 'review_not_found' }` (não existe ou é de outro usuário).
+
+Erros do `POST /applications/:id/resume-reviews`:
+
+| Status | Quando | Ação no front |
+|---|---|---|
+| `400 { reason: 'invalid_body' }` | Sem arquivo ou `:id` inválido | Mostrar erro |
+| `404 { reason: 'application_not_found' }` | Não existe ou é de outro usuário | Mostrar erro |
+| `413 { reason: 'file_too_large' }` / `413 { code: 'PAYLOAD_TOO_LARGE' }` | Arquivo acima de 1.000.000 bytes (api) / corpo acima de 1 MiB (BFF, não deveria acontecer com a checagem do client) | "O PDF precisa ter até 1 MB" |
+| `422 { reason: 'resume_unreadable' }` | Não é PDF, PDF corrompido ou com menos de ~200 caracteres de texto (escaneado) | "Não consegui ler o texto do PDF" |
+| `422 { reason: 'review_failed' }` | Zod falhou após o retry | Mostrar "tente de novo" |
+| `412` / `422` / `502` | Os mesmos `llm_not_configured`, `invalid_api_key`, `llm_config_invalid`, `llm_unavailable` do `/extract` | Os mesmos do `/extract` |
 
 Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: 'api_key_required' }` (sem chave salva para o provider), `422 { reason: 'invalid_api_key' }` (provider recusou a chave), `502 { reason: 'provider_unavailable' }` (não deu para validar).
 
@@ -456,75 +571,85 @@ export const JobData = z.object({
   stack: z.array(z.string()),
   deadline: z.string().date().nullable(),
   notes: z.string().nullable(), // resumo em português do que os outros campos não cobrem (salário, benefícios, requisitos, processo); preenche as notas do formulário
+  contacts: z.array(z.object({
+    name: z.string().nullable(),
+    role: z.string().nullable(),
+    email: z.string().nullable(),       // email inválido vira null depois do parse
+    linkedinUrl: z.string().nullable(), // URL que não é do LinkedIn vira null depois do parse
+  })), // depois do parse: sem nome, email nem LinkedIn são descartados; cortado em 5
 });
 export type JobData = z.infer<typeof JobData>;
 ```
 
+- **`contacts`:** no prompt, só contatos de pessoas ou endereços de recrutamento citados explicitamente na vaga; nunca inventar; array vazio se não houver. A regra de não pôr emails e URLs nas `notes` continua.
+- Um email ou URL inválido não derruba a extração: é limpo depois do parse, e o humano revisa no formulário.
+
 ### Padrão: Ports and Adapters
 
-- **Port:** `LlmJobAdapter`. O adapter é "burro": só chama o provider e devolve o JSON cru.
-- **Adapters:** um arquivo por provider. Recebem `{ model, apiKey }` no construtor.
-- **`ValidatedJobExtractor`:** embrulha qualquer adapter e centraliza a validação Zod + retries.
-- **`LlmAdapterFactory`:** monta o extractor **em tempo de execução** a partir das configurações do usuário.
+- **Port:** `LlmAdapter`, com um único método genérico. O adapter continua "burro": recebe instruções, entrada e JSON schema, chama o provider e devolve o JSON cru. Não sabe nada de vagas nem de currículos.
+- **Adapters:** um arquivo por provider, recebendo `{ model, apiKey }` no construtor. Trocar ou adicionar um provider continua sendo escrever um arquivo, e as duas funcionalidades (extração e avaliação de currículo) passam a usá-lo.
+- **`generateValidated(adapter, zodSchema, req, { maxRetries })`:** o loop de validação Zod com retries, usado pelos dois casos.
+- **Cada caso** (extração e avaliação) tem seu prompt e seu schema Zod, no seu módulo, e chama `generateValidated`.
+- **`LlmAdapterFactory.forUser(userId)`:** monta o adapter **em tempo de execução** a partir das configurações do usuário e devolve também o nome do modelo (gravado em `resume_reviews.model`).
 
 ```
-api/src/extraction/
-  job-data.schema.ts
-  llm-job-adapter.port.ts
+api/src/llm/
+  llm-adapter.port.ts
   adapters/
     gemini.adapter.ts      # openai/anthropic depois
-  prompt.ts
-  validated-extractor.ts
+  generate-validated.ts
   llm-adapter.factory.ts
-  extraction.module.ts
+  llm.module.ts
+
+api/src/extraction/
+  job-data.schema.ts
+  prompt.ts
+  extraction.service.ts    # chama generateValidated(adapter, JobData, ...)
+  ...
 ```
 
 ```ts
-export interface LlmJobAdapter {
-  extractRaw(text: string, feedback?: string): Promise<unknown>;
+export interface LlmAdapter {
+  generateJson(req: {
+    system: string;
+    input: string;
+    jsonSchema: object;   // gerado do schema Zod (z.toJSONSchema); cada adapter adapta ao subconjunto do seu provider (o Gemini remove `$schema` e `pattern`)
+    feedback?: string;    // erros do Zod da tentativa anterior
+    signal: AbortSignal;  // prazo desta chamada
+  }): Promise<unknown>;
 }
 
-export class ValidatedJobExtractor implements JobExtractor {
-  constructor(private adapter: LlmJobAdapter, private maxRetries = 2) {}
-
-  async extract(text: string): Promise<JobData> {
-    let feedback: string | undefined;
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      const raw = await this.adapter.extractRaw(text, feedback);
-      const result = JobData.safeParse(raw);
-      if (result.success) return result.data;
-      feedback = result.error.issues
-        .map(i => `${i.path.join('.')}: ${i.message}`)
-        .join('\n');
-    }
-    throw new ExtractionFailedError(text, feedback);
+export async function generateValidated<T>(
+  adapter: LlmAdapter,
+  schema: z.ZodType<T>,
+  req: { system: string; input: string },
+  // callTimeoutMs: prazo de cada chamada; budgetMs (opcional): prazo total, tentativas incluídas.
+  // Cada chamada recebe o menor dos dois (o que resta do total).
+  opts: { maxRetries: number; callTimeoutMs: number; budgetMs?: number },
+): Promise<T> {
+  let feedback: string | undefined;
+  for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
+    const raw = await adapter.generateJson({ ...req, jsonSchema: z.toJSONSchema(schema), feedback, signal: callSignal(opts) });
+    const result = schema.safeParse(raw);
+    if (result.success) return result.data;
+    feedback = result.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('\n');
   }
+  throw new LlmOutputInvalidError(feedback); // cada caso mapeia para o seu erro (extraction_failed, review_failed)
 }
 
-const ADAPTERS: Record<Provider, new (cfg: LlmConfig) => LlmJobAdapter> = {
-  openai: OpenAIAdapter,
-  anthropic: AnthropicAdapter,
-  mock: MockAdapter,
+// Record: um provider novo não compila sem adapter.
+const ADAPTERS: Record<Provider, new (cfg: LlmConfig) => LlmAdapter> = {
+  gemini: GeminiAdapter,
 };
-
-@Injectable()
-export class LlmAdapterFactory {
-  constructor(private settings: LlmSettingsService) {}
-
-  async forUser(userId: string): Promise<JobExtractor> {
-    const { provider, model, apiKey } = await this.settings.getDecrypted(userId);
-    return new ValidatedJobExtractor(new ADAPTERS[provider]({ model, apiKey }));
-  }
-}
 ```
 
 ### Decisões
 
 - **Sem temperatura fixa em 0.** A consistência vem do contrato: Zod na saída + enums fechados + structured output (JSON schema).
-- **Até 2 retries**, mandando os erros do Zod como feedback no prompt da próxima tentativa.
+- **Até 2 retries** na extração (1 na avaliação de currículo), mandando os erros do Zod como feedback no prompt da próxima tentativa.
 - **A interface garante o mesmo contrato, não a mesma saída.** Modelos diferentes podem extrair valores ligeiramente diferentes; o formulário de revisão absorve isso.
 - **Opcional:** usar o Vercel AI SDK (`generateObject` com schema Zod) *dentro* de um adapter, mantendo a interface própria por cima.
-- **Sem fila:** a extração é síncrona, com loading state no front.
+- **Sem fila:** a extração e a avaliação são síncronas, com loading state no front.
 
 ### Configuração de LLM por usuário
 
@@ -535,6 +660,38 @@ export class LlmAdapterFactory {
 - **Validação ao salvar:** uma chamada barata ao provider (listar modelos; no Gemini, `GET /v1beta/models` com `x-goog-api-key`). Chave recusada (no Gemini, 400 `API_KEY_INVALID`; 401/403 também) retorna erro na hora. Só a chave é validada, não o modelo.
 - Nunca logar a chave nem o objeto de configuração inteiro.
 - Recomendado: configurar um limite de gasto na chave, no painel do provider.
+
+### Avaliação de currículo
+
+- **Texto do PDF** extraído no `api` com `unpdf` (pdf.js, sem dependência nativa), com o arquivo só em memória. O PDF nunca vai para a LLM, então os adapters não precisam saber mandar arquivo. O texto é cortado em 20k caracteres. O upload passa por `multipart/form-data` (`FileInterceptor` com memória), e o arquivo precisa começar com `%PDF-`. O limite do arquivo é 1 MB decimal (1.000.000 bytes), igual no client e no `api`: fica abaixo do teto de 1 MiB (1.048.576 bytes) do corpo no BFF, o que deixa folga para o overhead do multipart.
+- **Prompt:** baseado no prompt de triagem do autor. A LLM faz o papel de tech recruiter sênior e duro, sem elogios genéricos, e só conta como evidência o que está escrito, com citação literal. Requisito obrigatório sem evidência conta como ausente. A avaliação é a de uma primeira leitura de 30 segundos, sem inventar nada sobre a vaga ou a empresa. Segue o processo de 5 passos (requisitos classificados, evidências, red flags, keywords faltando, pontos fortes) e responde em português do Brasil. O texto do prompt no código fica em inglês, como o da extração, e as respostas em pt-BR.
+- **Entrada:** a vaga (campos salvos + `raw.text`) e o currículo vão em `<job_posting>` e `<resume>`, tratados como dados e nunca como instruções, com o mesmo saneamento de delimitadores da extração.
+- **Contrato:**
+
+```ts
+// resume-review/resume-review.schema.ts (o tipo é espelhado no front para o modal)
+export const ResumeReview = z.object({
+  verdict: z.enum(['pass', 'maybe', 'fail']),
+  verdictSummary: z.string(),
+  score: z.number().int().min(0).max(10),
+  scoreJustification: z.string(),
+  requirements: z.array(z.object({
+    requirement: z.string(),
+    kind: z.enum(['required', 'desired', 'implicit']),
+    evidence: z.string().nullable(),   // citação literal do currículo
+    strength: z.enum(['strong', 'weak', 'absent']),
+  })),
+  redFlags: z.array(z.string()),       // do mais grave ao menos grave
+  missingKeywords: z.array(z.string()),
+  strengths: z.array(z.string()),      // cortado em 3 depois do parse
+  rewrites: z.array(z.object({ before: z.string(), after: z.string() })), // cortado em 5 depois do parse
+  interviewQuestions: z.array(z.string()),
+});
+```
+
+- **Tempo:** a resposta é bem maior que a da extração. A avaliação usa `budgetMs: 80_000` (abaixo dos 90 s do BFF), `callTimeoutMs: 80_000` e `maxRetries: 1`: cada chamada recebe o que resta do prazo. A extração de vaga continua como hoje, com `callTimeoutMs: 25_000` e `maxRetries: 2`, sem orçamento total.
+- Limites de tamanho das listas (3 pontos fortes, 5 reescritas) são aplicados cortando depois do parse, não no Zod: um item a mais não deve custar um retry de uma resposta longa.
+- `verdict` e `score` são copiados do resultado validado para as colunas da tabela.
 
 ---
 
@@ -623,7 +780,7 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 |---|---|
 | `/login` | Login com email e senha |
 | `/signup` | Cadastro (só emails da allowlist) |
-| `/` | Gráfico de atividade + lista de candidaturas + botão "Importar vaga" |
+| `/` | Gráfico de atividade + lista de tarefas + lista de candidaturas + botão "Importar vaga" |
 | `/import` | Input de link → formulário de revisão → salvar |
 | `/settings` | Troca de senha; provider, modelo e API key da LLM |
 
@@ -634,6 +791,8 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 - **Linha expansível** (`getRowCanExpand` + `<tr>` extra com `colSpan`), com layout livre:
   - Esquerda: detalhes (stack, contrato, local, link da vaga, notas), o texto da vaga recolhível e a ação de mudar status: select só com as transições válidas, anotação opcional e "Salvar" (não há desfazer).
   - Direita: timeline vertical do histórico.
+  - **Contatos** (nos detalhes): cada um com nome, cargo, email (`mailto:`) e LinkedIn (nova aba, `rel="noopener noreferrer"`). Editar e remover ficam inline, e "Adicionar contato" abre o mesmo mini-formulário.
+  - **Avaliação de currículo** (nos detalhes): área de drop (só `.pdf`, ≤ 1.000.000 bytes, checado também no client) + "Avaliar". Ao lado, o card da última avaliação, que abre um `Dialog` do shadcn com as seções (veredito e nota no topo, tabela de requisitos, red flags, keywords, pontos fortes, reescritas "antes → depois", perguntas) e o texto do currículo recolhível no fim. O modal busca `GET /resume-reviews/:id` ao abrir.
 - Detalhes e eventos são carregados **só ao expandir** a linha (`GET /applications/:id`), no layout visível. Várias linhas podem ficar abertas.
 - Depois de mudar o status, a lista é recarregada do servidor (`router.refresh()`): a linha pode mudar de grupo ou sair do filtro ativo.
 - **Mobile:** abaixo de um breakpoint, as linhas viram cards. Ao expandir, detalhes e timeline aparecem empilhados.
@@ -648,6 +807,11 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 - Tooltip próprio (um só, posicionado pela célula), não o do shadcn: aparece no hover do mouse e no foco por teclado, não no toque.
 - A lista do dia é buscada sob demanda pelo BFF (`GET /api/activity/:date`) ao clicar.
 - Rótulos dos meses no topo, "Seg", "Qua" e "Sex" à esquerda, legenda "Menos … Mais" embaixo. Detalhes em [`activity-chart.md`](activity-chart.md).
+
+### Lista de tarefas
+
+- Componente client carregado com `GET /todos` no Server Component da `/`, em paralelo com o gráfico e a lista.
+- As mudanças chamam o BFF e atualizam a lista local de forma otimista, sem `router.refresh()`, porque não afetam a tabela nem o gráfico.
 
 ### Timeline
 
@@ -669,7 +833,7 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 
 ### Importação
 
-- Formulário com `react-hook-form` + `zodResolver(JobData)`.
+- Formulário com `react-hook-form` + `zodResolver(JobData)`, com a lista editável de contatos (`useFieldArray`).
 - Loading state no botão durante a extração.
 - Comportamento por resposta do `/extract`: ver a [tabela de erros](#respostas-de-erro-do-extract).
 
@@ -826,6 +990,7 @@ volumes:
 - Timeout e limite de tamanho de resposta nos fetches.
 - Usuário do Postgres com permissão **só no schema do app** (não superuser).
 - API keys de LLM criptografadas no banco (ver [seção 8](#configuração-de-llm-por-usuário)).
+- **PDF não confiável** (RF13): o parse roda no `api` com `unpdf` numa versão com pdf.js corrigido (CVE-2024-4367, execução de JS via fontes; `isEvalSupported: false`), com o arquivo só em memória e o limite de 1 MB. O texto do currículo é dado pessoal: vai só para o provider configurado pelo próprio usuário e nunca é logado.
 
 ### VPS
 
