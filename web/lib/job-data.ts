@@ -53,6 +53,67 @@ export type ApplicationListItem = {
   expired: boolean;
 };
 
+// Mirrors TRANSITIONS in api/src/applications/application.constants.ts: change
+// both together. Only builds the status select; the API decides.
+export const TRANSITIONS: Record<Status, readonly Status[]> = {
+  saved: ['applied', 'rejected'],
+  applied: ['in_process', 'interview', 'offer', 'rejected'],
+  in_process: ['interview', 'offer', 'rejected'],
+  interview: ['in_process', 'interview', 'offer', 'rejected'],
+  offer: ['rejected'],
+  rejected: ['in_process'],
+};
+
+export type ActorType = 'user' | 'llm' | 'mcp' | 'script' | 'job';
+
+// An item of GET /api/applications/:id `events`, and the POST .../transitions response.
+export type TimelineEvent = {
+  id: number;
+  fromStatus: Status | null;
+  toStatus: Status;
+  actorType: ActorType;
+  actorName: string;
+  note: string | null;
+  createdAt: string;
+};
+
+// GET /api/applications/:id `application` (RF06).
+export type ApplicationDetail = {
+  id: number;
+  company: string;
+  title: string;
+  status: Status;
+  seniority: Seniority | null;
+  contract: Contract | null;
+  location: string | null;
+  remote: Remote | null;
+  stack: string[];
+  // YYYY-MM-DD.
+  deadline: string | null;
+  appliedAt: string | null;
+  notes: string | null;
+  url: string;
+  rawText: string | null;
+  createdAt: string;
+  lastEventAt: string;
+  stale: boolean;
+  expired: boolean;
+};
+
+// Max length of a transition note (same as the API).
+export const MAX_TRANSITION_NOTE = 2000;
+
+// Status change form (RF07).
+export const TransitionFormSchema = z.object({
+  to: z.enum(STATUSES, 'Escolha o novo status.'),
+  note: z
+    .string()
+    .trim()
+    .max(MAX_TRANSITION_NOTE, `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE} caracteres.`),
+});
+
+export type TransitionForm = z.infer<typeof TransitionFormSchema>;
+
 // Max length of the job text kept with the application (same as the API).
 export const MAX_RAW_TEXT = 20_000;
 
