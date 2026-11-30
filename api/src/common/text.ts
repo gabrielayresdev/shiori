@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 // Postgres rejects NUL in text and lone surrogates in jsonb. Cutting a string by
 // UTF-16 length can split a surrogate pair, so every stored or truncated text
 // goes through here.
@@ -14,3 +16,8 @@ export function truncateText(text: string, max: number): string {
   if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
   return sanitizeText(cut);
 }
+
+// Zod field for user text: NUL and lone surrogates removed (Postgres rejects
+// both), then trimmed and length-checked.
+export const text = (min: number, max: number) =>
+  z.string().transform(sanitizeText).pipe(z.string().trim().min(min).max(max));

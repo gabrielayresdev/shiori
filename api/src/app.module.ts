@@ -7,6 +7,7 @@ import { DomainErrorFilter } from './common/domain-error.filter.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { ExtractionModule } from './extraction/extraction.module.js';
 import { LlmSettingsModule } from './llm-settings/llm-settings.module.js';
+import { TodosModule } from './todos/todos.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { LlmSettingsModule } from './llm-settings/llm-settings.module.js';
     ApplicationsModule,
     ExtractionModule,
     ActivityModule,
+    TodosModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: DomainErrorFilter }],
 })

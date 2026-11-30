@@ -9,17 +9,18 @@ datasource db {
 }
 
 model User {
-  id            String       @id
+  id            String        @id
   name          String
   email         String
-  emailVerified Boolean      @default(false)
+  emailVerified Boolean       @default(false)
   image         String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
   sessions      Session[]
   accounts      Account[]
   llmSettings   LlmSettings?
   applications  Application[]
+  todos         Todo[]
 
   @@unique([email])
   @@map("user")
@@ -141,4 +142,17 @@ model Event {
 
   @@index([applicationId, createdAt(sort: Desc)])
   @@map("events")
+}
+
+model Todo {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // 1–200 characters, validated by Zod (todos/todos.schema.ts).
+  title     String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("todos")
 }

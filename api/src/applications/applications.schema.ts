@@ -1,12 +1,8 @@
 import { z } from 'zod';
-import { sanitizeText } from '../common/text.js';
+import { RouteIdSchema } from '../common/route-id.js';
+import { text } from '../common/text.js';
 import { dedupeStack } from '../extraction/job-data.schema.js';
 import { CONTRACTS, REMOTES, SENIORITIES, STATUSES } from './application.constants.js';
-
-// A string with NUL and lone surrogates removed (Postgres rejects both), then
-// trimmed and length-checked.
-const text = (min: number, max: number) =>
-  z.string().transform(sanitizeText).pipe(z.string().trim().min(min).max(max));
 
 // Reviewed job data sent by the import form. source/externalId are not
 // accepted: the server recomputes them from the url.
@@ -52,14 +48,7 @@ export const ListApplicationsQuerySchema = z.object({
 
 export type ListApplicationsQuery = z.infer<typeof ListApplicationsQuerySchema>;
 
-// Route :id. Capped at Postgres int4, so a huge id answers 400, not a 500
-// from Prisma.
-// Digits only: Number() would also accept '0x10', '1e1' or ' 12 '.
-export const ApplicationIdSchema = z
-  .string()
-  .regex(/^[1-9]\d*$/)
-  .transform(Number)
-  .pipe(z.number().max(2_147_483_647));
+export const ApplicationIdSchema = RouteIdSchema;
 
 // POST /applications/:id/transitions (RF07).
 export const TransitionSchema = z.object({
