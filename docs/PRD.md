@@ -1,7 +1,7 @@
 # Job Tracker — PRD + TDD (MVP)
 
 > Documento de referência para o desenvolvimento. Reúne as decisões de produto e as decisões técnicas tomadas até agora.
-> Última revisão: 28/11/2026
+> Última revisão: 30/11/2026
 
 ---
 
@@ -49,6 +49,7 @@
 - Linha expansível com detalhes e timeline de atualizações
 - Mudança de status com anotação
 - Sinalização de candidaturas paradas (calculada, sem job)
+- Gráfico de atividade diária na tela inicial, no estilo do gráfico de contribuições do GitHub
 - Configuração do provider/modelo de LLM e da API key pela própria interface
 - Deploy em containers numa VPS
 
@@ -123,6 +124,25 @@
 ### RF09 — Configuração de LLM
 - Tela de configurações onde o usuário escolhe o provider, o modelo (de uma lista fixa por provider) e informa a API key.
 - A chave é validada ao salvar e nunca é exibida de novo: a UI mostra só os 4 últimos caracteres.
+
+### RF10 — Gráfico de atividade
+- No topo da `/`, acima da tabela, um gráfico no estilo do de contribuições do GitHub: um quadrado por dia, colunas por semana (domingo a sábado), cobrindo as últimas 52 semanas até hoje.
+- **Atividade** de um dia = número de mudanças de status feitas nele, somando todas as candidaturas do usuário. Salvar uma vaga (o evento inicial) não conta.
+- Quanto mais eventos, mais forte o verde. São 5 níveis com faixas fixas:
+
+| Eventos no dia | Nível |
+|---|---|
+| 0 | vazio (cinza) |
+| 1 | 1 |
+| 2–3 | 2 |
+| 4–6 | 3 |
+| 7+ | 4 |
+
+- Hover num quadrado mostra um tooltip com a data e a contagem ("3 atualizações em 12 de nov.").
+- Clicar num quadrado (ou tocar, no mobile) mostra abaixo do gráfico as mudanças daquele dia: hora, vaga (com link para a linha na tabela) e "De → Para". Clicar de novo no mesmo dia, ou num dia vazio, fecha a lista.
+- Acima do gráfico, o total do período ("42 atualizações no último ano").
+- O dia é a data em `America/Sao_Paulo`, como no RF08.
+- No mobile, o gráfico rola na horizontal e abre mostrando as semanas mais recentes.
 
 ---
 
@@ -283,6 +303,8 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
 | `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
+| `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`group by`) sobre `events` das candidaturas do usuário |
+| `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }] }`: as mudanças de status do dia, da mais recente à mais antiga. `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
 | `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`). Carregado ao expandir a linha |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
 | `POST` | `/applications/:id/transitions` | `{ to, note? }` (nota até 2000 caracteres) → `201 { event }`, via `transition()` |
@@ -601,7 +623,7 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 |---|---|
 | `/login` | Login com email e senha |
 | `/signup` | Cadastro (só emails da allowlist) |
-| `/` | Lista de candidaturas + botão "Importar vaga" |
+| `/` | Gráfico de atividade + lista de candidaturas + botão "Importar vaga" |
 | `/import` | Input de link → formulário de revisão → salvar |
 | `/settings` | Troca de senha; provider, modelo e API key da LLM |
 
@@ -615,6 +637,17 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 - Detalhes e eventos são carregados **só ao expandir** a linha (`GET /applications/:id`), no layout visível. Várias linhas podem ficar abertas.
 - Depois de mudar o status, a lista é recarregada do servidor (`router.refresh()`): a linha pode mudar de grupo ou sair do filtro ativo.
 - **Mobile:** abaixo de um breakpoint, as linhas viram cards. Ao expandir, detalhes e timeline aparecem empilhados.
+
+### Gráfico de atividade
+
+- Componente próprio em CSS grid (7 linhas × 52 colunas), sem biblioteca de gráficos. As faixas de nível ficam num mapa no web, junto do componente.
+- Carregado num Server Component via `apiFetch` (`GET /activity`), em paralelo com a lista; os dias sem atividade são preenchidos no front.
+- Não muda com os filtros da tabela: mostra sempre toda a atividade.
+- Depois de mudar um status, o gráfico é atualizado junto com a lista (`router.refresh()`). Uma lista do dia aberta é recarregada quando a contagem do dia muda.
+- Cores com variáveis do tema (`--activity-0..4`), para funcionar no claro e no escuro.
+- Tooltip próprio (um só, posicionado pela célula), não o do shadcn: aparece no hover do mouse e no foco por teclado, não no toque.
+- A lista do dia é buscada sob demanda pelo BFF (`GET /api/activity/:date`) ao clicar.
+- Rótulos dos meses no topo, "Seg", "Qua" e "Sex" à esquerda, legenda "Menos … Mais" embaixo. Detalhes em [`activity-chart.md`](activity-chart.md).
 
 ### Timeline
 

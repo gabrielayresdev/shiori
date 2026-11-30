@@ -87,6 +87,8 @@ export function transitionErrorMessage(body: { reason?: string; code?: string })
   return (key && TRANSITION_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
 }
 
+export const ACTIVITY_DAY_ERROR = 'Não foi possível carregar as atualizações do dia.';
+
 export const STALE_LABEL = 'Sem resposta';
 export const EXPIRED_LABEL = 'Prazo vencido';
 
