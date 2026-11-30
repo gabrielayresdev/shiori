@@ -151,7 +151,8 @@
 - Na `/`, entre o gráfico de atividade e a tabela, um card com uma lista de tarefas do usuário. Cada tarefa tem só um título e se está feita.
 - As tarefas são globais, sem ligação com uma candidatura.
 - Um input "Nova tarefa" adiciona com Enter. Um checkbox marca e desmarca. Um botão remove a tarefa.
-- As pendentes vêm primeiro, na ordem em que foram criadas. As feitas vão para o fim, riscadas. "Limpar concluídas" remove todas as feitas de uma vez.
+- As pendentes vêm primeiro, na ordem em que foram criadas. As feitas vão para o fim, riscadas. "Limpar concluídas" remove todas as feitas de uma vez, depois de uma confirmação, e só aparece quando há alguma feita.
+- A lista tem altura máxima e rola por dentro do card, sem empurrar a tabela para baixo.
 - Marcar uma tarefa não conta no gráfico de atividade.
 
 ### RF12 — Contatos de recrutadores
@@ -407,7 +408,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `POST` | `/todos` | `{ title }` → `201 { todo }` |
 | `PATCH` | `/todos/:id` | `{ done }` → `{ todo }` |
 | `DELETE` | `/todos/:id` | `204` |
-| `DELETE` | `/todos?done=1` | Remove as feitas → `204` |
+| `DELETE` | `/todos?done=1` | Remove as feitas → `204`. `done=1` é obrigatório: sem ele, `400` |
 | `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
@@ -811,7 +812,7 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 ### Lista de tarefas
 
 - Componente client carregado com `GET /todos` no Server Component da `/`, em paralelo com o gráfico e a lista.
-- As mudanças chamam o BFF e atualizam a lista local de forma otimista, sem `router.refresh()`, porque não afetam a tabela nem o gráfico.
+- As mudanças chamam o BFF e atualizam só a lista local, sem `router.refresh()`, porque não afetam a tabela nem o gráfico. Criar espera a resposta do servidor (precisa do `id`); marcar, remover e limpar são otimistas, com rollback em erro. Detalhes em [`todos.md`](todos.md).
 
 ### Timeline
 

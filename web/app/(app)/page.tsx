@@ -3,11 +3,14 @@ import { Suspense } from 'react';
 import { ActivityChart } from '@/components/activity-chart';
 import { ApplicationsFilters } from '@/components/applications-filters';
 import { ApplicationsTable } from '@/components/applications-table';
+import { TodoList } from '@/components/todo-list';
 import { buttonVariants } from '@/components/ui/button';
 import type { ActivitySummary } from '@/lib/activity';
 import { apiFetch } from '@/lib/api';
 import { filtersToApiSearch, hasFilters, parseFilters } from '@/lib/applications-filters';
 import type { ApplicationListItem } from '@/lib/job-data';
+import { TODOS_LOAD_ERROR } from '@/lib/labels';
+import type { Todo } from '@/lib/todos';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -25,6 +28,10 @@ export default function ApplicationsPage({ searchParams }: { searchParams: Searc
       <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando atividade…</p>}>
         <ActivitySection />
       </Suspense>
+      {/* RF11, same reasoning as the chart: its own boundary, in parallel. */}
+      <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando tarefas…</p>}>
+        <TodosSection />
+      </Suspense>
       {/* Reads the session cookie and the URL, so it must stream behind a boundary. */}
       <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando…</p>}>
         <ApplicationsList searchParams={searchParams} />
@@ -41,6 +48,16 @@ async function ActivitySection() {
     return <p className="text-sm text-destructive">Não foi possível carregar a atividade.</p>;
   }
   return <ActivityChart summary={(await res.json()) as ActivitySummary} />;
+}
+
+async function TodosSection() {
+  const res = await apiFetch('/todos');
+  if (!res.ok) {
+    console.error(`Loading todos failed (${res.status})`);
+    return <p className="text-sm text-destructive">{TODOS_LOAD_ERROR}</p>;
+  }
+  const { todos } = (await res.json()) as { todos: Todo[] };
+  return <TodoList initial={todos} />;
 }
 
 async function ApplicationsList({ searchParams }: { searchParams: SearchParams }) {

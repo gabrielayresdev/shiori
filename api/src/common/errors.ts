@@ -111,3 +111,9 @@ export class InvalidTransitionError extends DomainError {
   readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
   readonly reason = 'invalid_transition';
 }
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class TodoNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'todo_not_found';
+}
