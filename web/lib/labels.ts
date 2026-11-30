@@ -140,3 +140,18 @@ export function extractErrorMessage(body: { reason?: string; code?: string }): s
   const key = body.reason ?? body.code;
   return (key && EXTRACT_ERROR_LABEL[key]) || GENERIC_EXTRACT_ERROR;
 }
+
+export const TODO_ERROR_LABEL: Record<string, string> = {
+  todo_not_found: 'Esta tarefa não existe mais. Recarregue a página.',
+  invalid_body: 'Tarefa inválida.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function todoErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && TODO_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
+export const TODOS_LOAD_ERROR = 'Não foi possível carregar as tarefas.';
