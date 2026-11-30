@@ -6,13 +6,15 @@ import {
   createSortedRowModel,
   FlexRender,
   type Row,
+  rowExpandingFeature,
   rowSortingFeature,
   sortFn_text,
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink } from 'lucide-react';
-import { useMemo } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ExternalLink } from 'lucide-react';
+import { Fragment, type MouseEvent, useMemo } from 'react';
+import { ApplicationDetail } from '@/components/application-detail';
 import { Badge } from '@/components/ui/badge';
 import {
   Table,
@@ -22,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { cardAnchorId, rowAnchorId } from '@/lib/anchors';
+import { cardAnchorId, rowAnchorId, TABLE_MIN_WIDTH } from '@/lib/anchors';
 import { DEADLINE_SOON_DAYS } from '@/lib/applications-filters';
 import { daysUntil, formatDate, formatDateTime, relativeTime, todayInAppTz } from '@/lib/format';
 import { type ApplicationListItem, STATUSES } from '@/lib/job-data';
@@ -33,6 +35,7 @@ import {
   STATUS_BADGE_CLASS,
   STATUS_LABEL,
 } from '@/lib/labels';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 
 type Props = {
@@ -41,8 +44,10 @@ type Props = {
   now: number;
 };
 
-// Sorting is client-side over the filtered result (RF05).
+// Sorting is client-side over the filtered result (RF05). Expanding opens the
+// details row (RF06); several rows can be open at once.
 const features = tableFeatures({
+  rowExpandingFeature,
   rowSortingFeature,
   sortedRowModel: createSortedRowModel(),
   sortFns: { text: sortFn_text },
@@ -60,6 +65,11 @@ const compareText = (a: AppRow, b: AppRow, id: string) =>
 function buildColumns(now: number) {
   const today = todayInAppTz(now);
   return helper.columns([
+    helper.display({
+      id: 'expand',
+      header: () => <span className="sr-only">Detalhes</span>,
+      cell: ({ row }) => <ExpandButton row={row} />,
+    }),
     helper.accessor('company', {
       header: ({ column }) => <SortHeader column={column} label="Empresa" />,
       sortFn: compareText,
@@ -117,9 +127,13 @@ export function ApplicationsTable({ applications, now }: Props) {
     columns,
     data: applications,
     getRowId: (app) => String(app.id),
+    getRowCanExpand: () => true,
   });
   const rows = table.getRowModel().rows;
   const today = todayInAppTz(now);
+  // The details load on mount, so they mount only in the visible layout.
+  const isTable = useMediaQuery(TABLE_MIN_WIDTH);
+  const columnCount = table.getAllLeafColumns().length;
 
   return (
     <>
@@ -136,45 +150,86 @@ export function ApplicationsTable({ applications, now }: Props) {
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>{rows.map(renderRow)}</TableBody>
+          <TableBody>{rows.map((row) => renderRow(row, isTable, columnCount))}</TableBody>
         </Table>
       </div>
 
       <ul className="grid gap-2 md:hidden">
         {rows.map((row) => (
-          <ApplicationCard key={row.id} app={row.original} now={now} today={today} />
+          <ApplicationCard
+            key={row.id}
+            row={row}
+            now={now}
+            today={today}
+            showDetail={!isTable && row.getIsExpanded()}
+          />
         ))}
       </ul>
     </>
   );
 }
 
-// One function per row, so RF06 can add the expanded row after it.
-function renderRow(row: AppRow) {
+// A click anywhere on the row toggles it; buttons and links inside stop it.
+function renderRow(row: AppRow, isTable: boolean, columnCount: number) {
+  const expanded = row.getIsExpanded();
   return (
-    <TableRow
-      key={row.id}
-      id={rowAnchorId(row.original.id)}
-      className="scroll-mt-20 target:bg-amber-500/10"
+    <Fragment key={row.id}>
+      <TableRow
+        id={rowAnchorId(row.original.id)}
+        onClick={() => {
+          // Ending a text selection (copying a title) is not a toggle.
+          if (window.getSelection()?.toString()) return;
+          row.toggleExpanded();
+        }}
+        className="cursor-pointer scroll-mt-20 target:bg-amber-500/10"
+      >
+        {row.getAllCells().map((cell) => (
+          <TableCell key={cell.id}>
+            <FlexRender cell={cell} />
+          </TableCell>
+        ))}
+      </TableRow>
+      {expanded && isTable && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={columnCount} className="p-4 whitespace-normal">
+            <ApplicationDetail id={row.original.id} />
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
+  );
+}
+
+function ExpandButton({ row }: { row: AppRow }) {
+  const expanded = row.getIsExpanded();
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      aria-label={expanded ? 'Ocultar detalhes' : 'Mostrar detalhes'}
+      onClick={(event: MouseEvent) => {
+        event.stopPropagation();
+        row.toggleExpanded();
+      }}
+      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
     >
-      {row.getAllCells().map((cell) => (
-        <TableCell key={cell.id}>
-          <FlexRender cell={cell} />
-        </TableCell>
-      ))}
-    </TableRow>
+      <ChevronDown className={cn('size-4 transition-transform', expanded && 'rotate-180')} />
+    </button>
   );
 }
 
 function ApplicationCard({
-  app,
+  row,
   now,
   today,
+  showDetail,
 }: {
-  app: ApplicationListItem;
+  row: AppRow;
   now: number;
   today: string;
+  showDetail: boolean;
 }) {
+  const app = row.original;
   return (
     <li
       id={cardAnchorId(app.id)}
@@ -186,6 +241,7 @@ function ApplicationCard({
           <span className="truncate text-sm text-muted-foreground">{app.company}</span>
         </div>
         <JobLink url={app.url} />
+        <ExpandButton row={row} />
       </div>
       <StatusBadges app={app} />
       <dl className="grid grid-cols-3 gap-2 text-sm">
@@ -206,6 +262,11 @@ function ApplicationCard({
           </dd>
         </div>
       </dl>
+      {showDetail && (
+        <div className="border-t pt-3">
+          <ApplicationDetail id={app.id} />
+        </div>
+      )}
     </li>
   );
 }
@@ -280,6 +341,7 @@ function JobLink({ url }: { url: string }) {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Abrir vaga"
+      onClick={(event) => event.stopPropagation()}
       className="text-muted-foreground hover:text-foreground"
     >
       <ExternalLink className="size-4" />

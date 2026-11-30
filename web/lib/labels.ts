@@ -64,6 +64,29 @@ export const STATUS_BADGE_CLASS: Record<Status, string> = {
   rejected: 'bg-red-500/15 text-red-700 dark:text-red-300',
 };
 
+// The option shown in the status select; repeating interview is a new one.
+export function transitionLabel(from: Status, to: Status): string {
+  return from === to && to === 'interview' ? 'Nova entrevista' : STATUS_LABEL[to];
+}
+
+// Timeline actor for actor_type 'user': the application is always the user's own.
+export const USER_ACTOR_LABEL = 'Você';
+
+export const TRANSITION_ERROR_LABEL: Record<string, string> = {
+  invalid_transition:
+    'Essa mudança não é permitida a partir do status atual. Os dados foram atualizados.',
+  application_not_found: 'Candidatura não encontrada. Ela pode ter sido removida.',
+  invalid_body: 'Dados inválidos. Confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as extractErrorMessage: { reason } from the API, { code } from the BFF.
+export function transitionErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && TRANSITION_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
 export const STALE_LABEL = 'Sem resposta';
 export const EXPIRED_LABEL = 'Prazo vencido';
 

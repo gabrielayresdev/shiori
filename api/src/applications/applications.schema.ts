@@ -51,3 +51,23 @@ export const ListApplicationsQuerySchema = z.object({
 });
 
 export type ListApplicationsQuery = z.infer<typeof ListApplicationsQuerySchema>;
+
+// Route :id. Capped at Postgres int4, so a huge id answers 400, not a 500
+// from Prisma.
+// Digits only: Number() would also accept '0x10', '1e1' or ' 12 '.
+export const ApplicationIdSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/)
+  .transform(Number)
+  .pipe(z.number().max(2_147_483_647));
+
+// POST /applications/:id/transitions (RF07).
+export const TransitionSchema = z.object({
+  to: z.enum(STATUSES),
+  // Portuguese, shown in the timeline.
+  note: text(0, 2000)
+    .optional()
+    .transform((value) => value || undefined),
+});
+
+export type TransitionBody = z.infer<typeof TransitionSchema>;

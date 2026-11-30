@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only), RF02–RF04 (job import by link or pasted text, LinkedIn and generic fetchers, save; plan and decisions in `docs/job-import.md`), RF05 (applications table with server-side filters) and RF08 (`stale`/`expired` flags, `applications/stale.ts`).
+Shiori is a personal job-application tracker. `docs/PRD.md` (product spec and technical design, written in Portuguese) is the source of truth: read the relevant PRD section before implementing a feature. Done so far: RF01 (auth), RF09 (LLM settings, Gemini only), RF02–RF04 (job import by link or pasted text, LinkedIn and generic fetchers, save; plan and decisions in `docs/job-import.md`), RF05 (applications table with server-side filters), RF08 (`stale`/`expired` flags, `applications/stale.ts`) and RF06–RF07 (expandable row with details and timeline, status changes through `transition()`; plan and decisions in `docs/applications-detail.md`).
 
 ## Commands
 
@@ -73,7 +73,7 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 **`JobData` Zod schema is duplicated** in `api/src/extraction/job-data.schema.ts` and in the web app. Change both together.
 
-**Status changes go through `transition()` only.** It validates against the `TRANSITIONS` map, blocks a non-`user` actor from moving an application out of a user-set `rejected`/`offer`, updates `status`, `last_event_at` and `applied_at`, and inserts an `events` row, all in one transaction. Nothing else may write `applications.status` or `last_event_at`. `PATCH /applications/:id` edits fields but never the status. The one exception is creating an application: the row takes the DB defaults (`saved`, `now()`) and the initial event (no `from`) is written with `insertEvent()` (`applications/events.ts`), which `transition()` will reuse.
+**Status changes go through `transition()` only.** It validates against the `TRANSITIONS` map, blocks a non-`user` actor from moving an application out of a user-set `rejected`/`offer`, updates `status`, `last_event_at` and `applied_at`, and inserts an `events` row, all in one transaction. Nothing else may write `applications.status` or `last_event_at`. `PATCH /applications/:id` edits fields but never the status. The one exception is creating an application: the row takes the DB defaults (`saved`, `now()`) and the initial event (no `from`) is written with `insertEvent()` (`applications/events.ts`), which `transition()` also uses.
 
 **`stale` and `expired` are computed at query time** from `STALE_AFTER_DAYS` and `deadline`. They are never stored and never become statuses.
 

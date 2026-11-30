@@ -98,3 +98,16 @@ export class LlmUnavailableError extends DomainError {
   readonly status = HttpStatus.BAD_GATEWAY;
   readonly reason = 'llm_unavailable';
 }
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class ApplicationNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'application_not_found';
+}
+
+// Not in TRANSITIONS, the status changed meanwhile, or a non-user actor tried
+// to undo a decision the user made. The message is for logs only.
+export class InvalidTransitionError extends DomainError {
+  readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
+  readonly reason = 'invalid_transition';
+}

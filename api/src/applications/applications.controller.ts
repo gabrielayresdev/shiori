@@ -1,11 +1,14 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import {
+  ApplicationIdSchema,
   type CreateApplication,
   CreateApplicationSchema,
   type ListApplicationsQuery,
   ListApplicationsQuerySchema,
+  type TransitionBody,
+  TransitionSchema,
 } from './applications.schema.js';
 import { ApplicationsService } from './applications.service.js';
 
@@ -27,5 +30,29 @@ export class ApplicationsController {
     @Body(new ZodValidationPipe(CreateApplicationSchema)) body: CreateApplication,
   ) {
     return this.applications.create(session.user.id, body);
+  }
+
+  @Get(':id')
+  findOne(
+    @Session() session: UserSession,
+    @Param('id', new ZodValidationPipe(ApplicationIdSchema)) id: number,
+  ) {
+    return this.applications.findOne(session.user.id, id);
+  }
+
+  @Post(':id/transitions')
+  async transition(
+    @Session() session: UserSession,
+    @Param('id', new ZodValidationPipe(ApplicationIdSchema)) id: number,
+    @Body(new ZodValidationPipe(TransitionSchema)) body: TransitionBody,
+  ) {
+    const userId = session.user.id;
+    const event = await this.applications.transition(
+      id,
+      body.to,
+      { type: 'user', name: userId },
+      { note: body.note, userId },
+    );
+    return { event };
   }
 }

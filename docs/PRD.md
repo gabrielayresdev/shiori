@@ -283,12 +283,14 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial |
 | `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
-| `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status |
-| `GET` | `/applications/:id/events` | Timeline da candidatura (carregada ao expandir a linha) |
-| `POST` | `/applications/:id/transitions` | `{ to, note? }` → muda status via `transition()` |
+| `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`). Carregado ao expandir a linha |
+| `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
+| `POST` | `/applications/:id/transitions` | `{ to, note? }` (nota até 2000 caracteres) → `201 { event }`, via `transition()` |
 | `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
+
+Erros de `GET /applications/:id` e `POST /applications/:id/transitions`: `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_transition' }` (fora do `TRANSITIONS`, status mudou no meio ou decisão manual protegida).
 
 Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: 'api_key_required' }` (sem chave salva para o provider), `422 { reason: 'invalid_api_key' }` (provider recusou a chave), `502 { reason: 'provider_unavailable' }` (não deu para validar).
 
@@ -561,7 +563,9 @@ Responsabilidades (numa transação):
 1. Validar a transição contra `TRANSITIONS`.
 2. **Proteger decisões manuais:** um ator que não seja `user` não pode tirar uma candidatura de `rejected` ou `offer` se esse status foi definido pelo usuário. Essa mudança exige confirmação humana.
 3. Atualizar `applications.status` e `last_event_at` (e `applied_at`, ao entrar em `applied`).
-4. Inserir o registro em `events` com ator, nota e metadata.
+4. Inserir o registro em `events` com ator, nota e metadata, com o mesmo instante gravado em `last_event_at`.
+
+Concorrência: o `update` é condicionado ao status lido (`where status = from`). Se outra transição chegou antes, nada é atualizado e a chamada responde `invalid_transition`.
 
 ### Atores
 
@@ -606,9 +610,10 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 - **TanStack Table** + **shadcn/ui**.
 - Colunas: empresa, cargo, status (badge colorido), prazo, modelo de trabalho, última atualização. Badges extras para `stale` ("sem resposta") e `expired`.
 - **Linha expansível** (`getRowCanExpand` + `<tr>` extra com `colSpan`), com layout livre:
-  - Esquerda: detalhes (stack, contrato, local, link da vaga, notas) + ação de mudar status com campo de anotação.
+  - Esquerda: detalhes (stack, contrato, local, link da vaga, notas), o texto da vaga recolhível e a ação de mudar status: select só com as transições válidas, anotação opcional e "Salvar" (não há desfazer).
   - Direita: timeline vertical do histórico.
-- Os eventos são carregados **só ao expandir** a linha (`GET /applications/:id/events`).
+- Detalhes e eventos são carregados **só ao expandir** a linha (`GET /applications/:id`), no layout visível. Várias linhas podem ficar abertas.
+- Depois de mudar o status, a lista é recarregada do servidor (`router.refresh()`): a linha pode mudar de grupo ou sair do filtro ativo.
 - **Mobile:** abaixo de um breakpoint, as linhas viram cards. Ao expandir, detalhes e timeline aparecem empilhados.
 
 ### Timeline
@@ -627,7 +632,7 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 ```
 
 - Status, tempo relativo (data exata no hover), ícone por `actor_type` (pessoa vs. robô), nome do ator e nota.
-- `metadata` não aparece por padrão; opcionalmente, um "ver detalhes" mostra o JSON.
+- `metadata` não aparece (nem é enviada ao front). Um "ver detalhes" fica para quando houver automações.
 
 ### Importação
 
