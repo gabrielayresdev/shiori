@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR/.claude/hooks/prd-issues.py\"",
+            "timeout": 60,
+            "statusMessage": "Checking PRD for RFs without an issue..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR/.claude/hooks/done-issues.py\"",
+            "timeout": 60,
+            "statusMessage": "Closing issues of RFs merged into develop..."
+          }
+        ]
+      }
+    ]
+  }
+}

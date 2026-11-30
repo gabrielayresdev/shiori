@@ -17,3 +17,6 @@ api/src/generated/
 .DS_Store
 *.log
 coverage/
+
+# Python bytecode (Claude hook scripts)
+__pycache__/
