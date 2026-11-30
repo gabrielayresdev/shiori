@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { ActivityChart } from '@/components/activity-chart';
 import { ApplicationsFilters } from '@/components/applications-filters';
 import { ApplicationsTable } from '@/components/applications-table';
 import { buttonVariants } from '@/components/ui/button';
+import type { ActivitySummary } from '@/lib/activity';
 import { apiFetch } from '@/lib/api';
 import { filtersToApiSearch, hasFilters, parseFilters } from '@/lib/applications-filters';
 import type { ApplicationListItem } from '@/lib/job-data';
@@ -18,12 +20,27 @@ export default function ApplicationsPage({ searchParams }: { searchParams: Searc
           Importar vaga
         </Link>
       </div>
+      {/* Its own boundary: loads in parallel with the list, and a failure here
+          leaves the list alone. */}
+      <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando atividade…</p>}>
+        <ActivitySection />
+      </Suspense>
       {/* Reads the session cookie and the URL, so it must stream behind a boundary. */}
       <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando…</p>}>
         <ApplicationsList searchParams={searchParams} />
       </Suspense>
     </section>
   );
+}
+
+// RF10. Not tied to the table filters: always all of the user's activity.
+async function ActivitySection() {
+  const res = await apiFetch('/activity');
+  if (!res.ok) {
+    console.error(`Loading activity failed (${res.status})`);
+    return <p className="text-sm text-destructive">Não foi possível carregar a atividade.</p>;
+  }
+  return <ActivityChart summary={(await res.json()) as ActivitySummary} />;
 }
 
 async function ApplicationsList({ searchParams }: { searchParams: SearchParams }) {
