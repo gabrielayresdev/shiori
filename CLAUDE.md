@@ -34,6 +34,13 @@ The guiding principle is **pragmatic and minimal**: the project must not take ti
 - Checks run on the working tree, not the index, so stage everything that belongs to the commit.
 - Never bypass the hooks with `--no-verify`.
 
+**Claude Code hooks** (`.claude/settings.json`, scripts in `.claude/hooks/`, GitHub calls with the issues-only token in `~/.config/shiori/github-issues-token`). They only warn when the token or GitHub is unavailable, and can be rerun by hand (`DRY_RUN=1` to preview):
+- `prd-issues.py`, after edits to `docs/PRD.md`:
+  - a new feature, meaning a `### RFxx — Título` heading with no issue yet (open or closed), gets a GitHub issue (`RFxx: título`, label `enhancement`, body = the RF section). Write the heading and the body in the same edit, since the issue is created right away;
+  - an edit to an existing RF updates its issue body, but only for an open issue that the hook created (marked `<!-- prd-issues:RFxx:hash -->`) and that nobody edited on GitHub since; otherwise it warns. Issues written by hand are never overwritten;
+  - any other edit does nothing.
+- `done-issues.py`, after a Bash command whose merge into `develop` just landed (read from `develop`'s reflog, so a merge finished with `git commit` after a conflict counts too): the RFs that the merge added to "Done so far" above count as implemented. Their open issues are closed as completed, and the board's "Item closed" workflow moves them to Pronto. So the feature branch must add its RF to "Done so far" (the docs step). Merges you run yourself in a terminal don't trigger it: run `.claude/hooks/done-issues.py` there.
+
 **Before every commit, in this order:**
 1. Run `.githooks/checks.sh` for the touched apps and fix everything until it passes.
 2. Check the staged diff for leaked credentials: API keys, tokens, passwords, connection strings with a password, private keys, or a real env file. Only `*.example` env files may be committed, and their secret values stay empty. Run both, and inspect every hit:
