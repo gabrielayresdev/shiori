@@ -1,4 +1,5 @@
 // Translations of backend codes to the Portuguese shown on the site.
+import type { ExperimentStage, ExperimentStatus } from '@/lib/experiments';
 import type { Contract, Remote, Seniority, Status } from '@/lib/job-data';
 
 export const AUTH_ERROR_LABEL: Record<string, string> = {
@@ -77,6 +78,8 @@ export const TRANSITION_ERROR_LABEL: Record<string, string> = {
     'Essa mudança não é permitida a partir do status atual. Os dados foram atualizados.',
   application_not_found: 'Candidatura não encontrada. Ela pode ter sido removida.',
   invalid_body: 'Dados inválidos. Confira os campos.',
+  invalid_assignment:
+    'Uma das variantes escolhidas não pode ser atribuída (o experimento pode ter sido encerrado). Nada foi salvo.',
   UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
   PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
 };
@@ -155,3 +158,36 @@ export function todoErrorMessage(body: { reason?: string; code?: string }): stri
 }
 
 export const TODOS_LOAD_ERROR = 'Não foi possível carregar as tarefas.';
+
+// RF14.
+export const EXPERIMENT_STAGE_LABEL: Record<ExperimentStage, string> = {
+  applied: 'Candidatura enviada',
+  in_process: 'Em processo',
+  interview: 'Entrevista',
+};
+export const NO_STAGE_LABEL = 'Sem etapa';
+
+export function experimentStageLabel(stage: ExperimentStage | null): string {
+  return stage ? EXPERIMENT_STAGE_LABEL[stage] : NO_STAGE_LABEL;
+}
+
+export const EXPERIMENT_STATUS_LABEL: Record<ExperimentStatus, string> = {
+  active: 'Ativo',
+  closed: 'Encerrado',
+};
+
+export const EXPERIMENT_ERROR_LABEL: Record<string, string> = {
+  experiment_not_found: 'Experimento não encontrado. Ele pode ter sido excluído.',
+  application_not_found: TRANSITION_ERROR_LABEL.application_not_found,
+  invalid_assignment:
+    'Essa variante não pode ser atribuída (o experimento pode ter sido encerrado ou mudado). Recarregue a página.',
+  invalid_body: 'Dados inválidos. Confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function experimentErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && EXPERIMENT_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
