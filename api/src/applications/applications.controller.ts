@@ -51,7 +51,7 @@ export class ApplicationsController {
       id,
       body.to,
       { type: 'user', name: userId },
-      { note: body.note, userId },
+      { note: body.note, assignments: body.assignments, userId },
     );
     return { event };
   }

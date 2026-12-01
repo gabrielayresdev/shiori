@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RouteIdSchema } from '../common/route-id.js';
 import { text } from '../common/text.js';
+import { TransitionAssignmentsSchema } from '../experiments/experiments.schema.js';
 import { dedupeStack } from '../extraction/job-data.schema.js';
 import { CONTRACTS, REMOTES, SENIORITIES, STATUSES } from './application.constants.js';
 
@@ -57,6 +58,8 @@ export const TransitionSchema = z.object({
   note: text(0, 2000)
     .optional()
     .transform((value) => value || undefined),
+  // RF14: variants chosen in the same change, written in its transaction.
+  assignments: TransitionAssignmentsSchema.optional(),
 });
 
 export type TransitionBody = z.infer<typeof TransitionSchema>;

@@ -2,9 +2,13 @@ import { Injectable } from '@nestjs/common';
 import {
   ApplicationNotFoundError,
   DuplicateApplicationError,
+  InvalidAssignmentError,
   InvalidTransitionError,
 } from '../common/errors.js';
 import { type ActorType, Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { assignVariants } from '../experiments/assignments.js';
+import type { TransitionAssignments } from '../experiments/experiments.schema.js';
+import { experimentsForApplication } from '../experiments/experiments.service.js';
 import { JobSourceResolver } from '../job-sources/job-source.resolver.js';
 import { MANUAL_DECISIONS, type Status, TRANSITIONS } from './application.constants.js';
 import type { CreateApplication, ListApplicationsQuery } from './applications.schema.js';
@@ -133,6 +137,7 @@ export class ApplicationsService {
     if (!row) throw new ApplicationNotFoundError(`application ${id} not found`);
 
     const { raw, events, ...fields } = row;
+    const experiments = await experimentsForApplication(this.prisma, userId, id);
     return {
       application: {
         ...fields,
@@ -142,6 +147,7 @@ export class ApplicationsService {
         ...flags(row, now),
       },
       events,
+      experiments,
     };
   }
 
@@ -154,8 +160,17 @@ export class ApplicationsService {
     appId: number,
     to: Status,
     actor: Actor,
-    opts: { note?: string; metadata?: Prisma.InputJsonValue; userId: string | null },
+    opts: {
+      note?: string;
+      metadata?: Prisma.InputJsonValue;
+      // RF14: variants chosen in this change. Needs the owner's userId.
+      assignments?: TransitionAssignments;
+      userId: string | null;
+    },
   ) {
+    if (opts.assignments?.length && opts.userId === null) {
+      throw new InvalidAssignmentError('assignments need the owner userId');
+    }
     return this.prisma.$transaction(async (tx) => {
       const app = await tx.application.findFirst({
         where: opts.userId === null ? { id: appId } : { id: appId, userId: opts.userId },
@@ -206,6 +221,15 @@ export class ApplicationsService {
         metadata: opts.metadata,
         createdAt: now,
       });
+      if (opts.assignments?.length && opts.userId !== null) {
+        await assignVariants(tx, {
+          userId: opts.userId,
+          applicationId: appId,
+          from,
+          to,
+          assignments: opts.assignments,
+        });
+      }
       return {
         id: event.id,
         fromStatus: event.fromStatus,
