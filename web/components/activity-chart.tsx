@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityDayList } from '@/components/activity-day';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   ACTIVITY_LEVEL_CLASS,
   type ActivityDay,
@@ -83,112 +84,117 @@ export function ActivityChart({ summary }: { summary: ActivitySummary }) {
   };
 
   return (
-    <div className="grid gap-4">
-      <div ref={wrapperRef} className="relative grid gap-2">
-        <p className="text-sm text-muted-foreground">{updatesLabel(total)} no último ano</p>
-        <div ref={scrollRef} className="overflow-x-auto pb-1" onScroll={onScroll}>
-          <div className="flex w-max gap-2 text-[10px] leading-none text-muted-foreground">
-            <div
-              aria-hidden
-              className="grid"
-              style={{ gridTemplateRows: `${CELL}px repeat(7, ${CELL}px)`, rowGap: GAP }}
-            >
-              <span />
-              {WEEKDAY_LABELS.map((label, i) => (
-                <span key={i} className="flex items-center">
-                  {label}
-                </span>
-              ))}
-            </div>
-            <div className="grid" style={{ rowGap: GAP }}>
-              <div aria-hidden className="relative" style={{ height: CELL }}>
-                {months.map(({ column, label }) => (
-                  <span key={column} className="absolute top-0" style={{ left: column * STEP }}>
+    <Card className="h-full">
+      <CardHeader className="flex items-baseline justify-between gap-4">
+        <CardTitle>Atividade</CardTitle>
+        <p className="t-small text-muted-foreground">{updatesLabel(total)} no último ano</p>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div ref={wrapperRef} className="relative grid gap-2">
+          <div ref={scrollRef} className="overflow-x-auto pb-1" onScroll={onScroll}>
+            <div className="flex w-max gap-2 text-[10px] leading-none text-muted-foreground">
+              <div
+                aria-hidden
+                className="grid"
+                style={{ gridTemplateRows: `${CELL}px repeat(7, ${CELL}px)`, rowGap: GAP }}
+              >
+                <span />
+                {WEEKDAY_LABELS.map((label, i) => (
+                  <span key={i} className="flex items-center">
                     {label}
                   </span>
                 ))}
               </div>
-              <div
-                role="group"
-                aria-label="Atividade por dia"
-                className="grid grid-flow-col"
-                style={{
-                  gridTemplateRows: `repeat(7, ${CELL}px)`,
-                  gridAutoColumns: `${CELL}px`,
-                  gap: GAP,
-                }}
-              >
-                {days.map((day, index) => (
-                  <button
-                    key={day.date}
-                    type="button"
-                    data-index={index}
-                    tabIndex={index === tabbable ? 0 : -1}
-                    aria-label={dayTooltip(day)}
-                    aria-pressed={day.date === selected}
-                    className={cn(
-                      'rounded-[2px] outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring',
-                      ACTIVITY_LEVEL_CLASS[activityLevel(day.count)],
-                      day.date === selected && 'outline-2 outline-foreground',
-                    )}
-                    onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => {
-                      if (event.pointerType === 'mouse') showTooltip(day, event.currentTarget);
-                    }}
-                    onPointerLeave={() => setHover(null)}
-                    onFocus={(event) => {
-                      setFocusIndex(index);
-                      if (event.currentTarget.matches(':focus-visible')) {
-                        showTooltip(day, event.currentTarget);
-                      }
-                    }}
-                    onBlur={() => setHover(null)}
-                    onKeyDown={(event) => onKeyDown(event, index)}
-                    onClick={() => select(day)}
-                  />
-                ))}
+              <div className="grid" style={{ rowGap: GAP }}>
+                <div aria-hidden className="relative" style={{ height: CELL }}>
+                  {months.map(({ column, label }) => (
+                    <span key={column} className="absolute top-0" style={{ left: column * STEP }}>
+                      {label}
+                    </span>
+                  ))}
+                </div>
+                <div
+                  role="group"
+                  aria-label="Atividade por dia"
+                  className="grid grid-flow-col"
+                  style={{
+                    gridTemplateRows: `repeat(7, ${CELL}px)`,
+                    gridAutoColumns: `${CELL}px`,
+                    gap: GAP,
+                  }}
+                >
+                  {days.map((day, index) => (
+                    <button
+                      key={day.date}
+                      type="button"
+                      data-index={index}
+                      tabIndex={index === tabbable ? 0 : -1}
+                      aria-label={dayTooltip(day)}
+                      aria-pressed={day.date === selected}
+                      className={cn(
+                        'rounded-[2px] outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring',
+                        ACTIVITY_LEVEL_CLASS[activityLevel(day.count)],
+                        day.date === selected && 'outline-2 outline-shu',
+                      )}
+                      onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => {
+                        if (event.pointerType === 'mouse') showTooltip(day, event.currentTarget);
+                      }}
+                      onPointerLeave={() => setHover(null)}
+                      onFocus={(event) => {
+                        setFocusIndex(index);
+                        if (event.currentTarget.matches(':focus-visible')) {
+                          showTooltip(day, event.currentTarget);
+                        }
+                      }}
+                      onBlur={() => setHover(null)}
+                      onKeyDown={(event) => onKeyDown(event, index)}
+                      onClick={() => select(day)}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-        <div
-          aria-hidden
-          className="flex items-center justify-end gap-1 text-[10px] text-muted-foreground"
-        >
-          <span className="mr-1">Menos</span>
-          {ACTIVITY_LEVEL_CLASS.map((className) => (
-            <span
-              key={className}
-              className={cn('rounded-[2px]', className)}
-              style={{ width: CELL, height: CELL }}
-            />
-          ))}
-          <span className="ml-1">Mais</span>
-        </div>
-        {hover && (
           <div
-            role="tooltip"
-            className="pointer-events-none absolute z-10 rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background shadow"
-            style={{
-              left: hover.x,
-              top: hover.y - 6,
-              transform: `translate(${
-                { start: '-12px', center: '-50%', end: 'calc(-100% + 12px)' }[hover.align]
-              }, -100%)`,
-            }}
+            aria-hidden
+            className="flex items-center justify-end gap-1 text-[10px] text-muted-foreground"
           >
-            {dayTooltip(hover.day)}
+            <span className="mr-1">Menos</span>
+            {ACTIVITY_LEVEL_CLASS.map((className) => (
+              <span
+                key={className}
+                className={cn('rounded-[2px]', className)}
+                style={{ width: CELL, height: CELL }}
+              />
+            ))}
+            <span className="ml-1">Mais</span>
           </div>
+          {hover && (
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute z-10 rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background shadow"
+              style={{
+                left: hover.x,
+                top: hover.y - 6,
+                transform: `translate(${
+                  { start: '-12px', center: '-50%', end: 'calc(-100% + 12px)' }[hover.align]
+                }, -100%)`,
+              }}
+            >
+              {dayTooltip(hover.day)}
+            </div>
+          )}
+        </div>
+        {selectedDay && (
+          // Keyed by the count too: a status change that refreshes the summary
+          // reloads the open list, so it never disagrees with its header.
+          <ActivityDayList
+            key={`${selectedDay.date}:${selectedDay.count}`}
+            date={selectedDay.date}
+            count={selectedDay.count}
+          />
         )}
-      </div>
-      {selectedDay && (
-        // Keyed by the count too: a status change that refreshes the summary
-        // reloads the open list, so it never disagrees with its header.
-        <ActivityDayList
-          key={`${selectedDay.date}:${selectedDay.count}`}
-          date={selectedDay.date}
-          count={selectedDay.count}
-        />
-      )}
-    </div>
+      </CardContent>
+    </Card>
   );
 }

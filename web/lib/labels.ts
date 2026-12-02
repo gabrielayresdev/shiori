@@ -55,14 +55,14 @@ export const STATUS_LABEL: Record<Status, string> = {
   rejected: 'Reprovada',
 };
 
-// Badge colors per status.
-export const STATUS_BADGE_CLASS: Record<Status, string> = {
-  saved: 'bg-muted text-foreground',
-  applied: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-  in_process: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
-  interview: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-  offer: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-  rejected: 'bg-red-500/15 text-red-700 dark:text-red-300',
+// Pill colors per status (tokens in globals.css). The dot takes the text color.
+export const STATUS_PILL_CLASS: Record<Status, string> = {
+  saved: 'bg-status-saved text-status-saved-foreground',
+  applied: 'bg-status-applied text-status-applied-foreground',
+  in_process: 'bg-status-in-process text-status-in-process-foreground',
+  interview: 'bg-status-interview text-status-interview-foreground',
+  offer: 'bg-status-offer text-status-offer-foreground',
+  rejected: 'bg-status-rejected text-status-rejected-foreground',
 };
 
 // The option shown in the status select; repeating interview is a new one.

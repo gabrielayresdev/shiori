@@ -6,10 +6,12 @@ export const metadata: Metadata = { title: 'Criar conta · Shiori' };
 
 export default function SignupPage() {
   return (
-    <Card className="w-full max-w-sm">
-      <CardHeader>
+    <Card className="[--card-spacing:--spacing(6)]">
+      <CardHeader className="gap-0.5">
         <CardTitle>Criar conta</CardTitle>
-        <CardDescription>O cadastro é só para emails convidados.</CardDescription>
+        <CardDescription className="t-small">
+          O cadastro é só por convite: use o email que foi liberado.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <SignupForm />
