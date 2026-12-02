@@ -1,8 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import {
-  ClearTodosQuerySchema,
   type CreateTodo,
   CreateTodoSchema,
   TodoIdSchema,
@@ -37,16 +36,11 @@ export class TodosController {
     return { todo: await this.todos.setDone(session.user.id, id, body.done) };
   }
 
-  // DELETE /todos?done=1. The pipe rejects any other query with 400, so a
-  // bare DELETE /todos never removes anything; the value itself is unused.
-  @Delete()
+  // "Limpar concluídas": hides the done todos, it doesn't delete them.
+  @Post('hide-done')
   @HttpCode(204)
-  async clearDone(
-    @Session() session: UserSession,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated, not read
-    @Query(new ZodValidationPipe(ClearTodosQuerySchema)) _query: unknown,
-  ) {
-    await this.todos.clearDone(session.user.id);
+  async hideDone(@Session() session: UserSession) {
+    await this.todos.hideDone(session.user.id);
   }
 
   @Delete(':id')

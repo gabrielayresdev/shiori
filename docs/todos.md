@@ -1,13 +1,13 @@
 # Lista de tarefas: plano de implementação (RF11)
 
 > Plano da lista de tarefas global na `/`, entre o gráfico de atividade e a tabela.
-> Complementa o [PRD](PRD.md) (§3, §5, §6, §10). Onde este documento diverge do PRD, a divergência foi decidida na discussão de 30/11/2026 e está listada em [Mudanças no PRD](#11-mudanças-no-prd-e-no-claudemd). Principais mudanças: "Limpar concluídas" pede confirmação (D6); o card tem altura máxima com rolagem (D10); `DELETE /todos` exige `done=1` (D5).
+> Complementa o [PRD](PRD.md) (§3, §5, §6, §10). Onde este documento diverge do PRD, a divergência foi decidida na discussão de 30/11/2026 e está listada em [Mudanças no PRD](#11-mudanças-no-prd-e-no-claudemd). Principais mudanças: "Limpar concluídas" pede confirmação (D6) e esconde as feitas em vez de apagá-las (D5, revisto em 01/12/2026); o card tem altura máxima com rolagem (D10).
 
 ---
 
 ## 1. Escopo
 **Dentro:**
-- tabela `todos` e as rotas `GET /todos`, `POST /todos`, `PATCH /todos/:id`, `DELETE /todos/:id`, `DELETE /todos?done=1`;
+- tabela `todos` e as rotas `GET /todos`, `POST /todos`, `PATCH /todos/:id`, `DELETE /todos/:id`, `POST /todos/hide-done`;
 - card na `/` com input "Nova tarefa" (Enter adiciona), checkbox para marcar e desmarcar, botão de remover, as feitas riscadas no fim e "Limpar concluídas" com confirmação.
 
 **Fora:** editar o título, ligar uma tarefa a uma candidatura, prazo, prioridade, reordenar arrastando, contar tarefas no gráfico de atividade.
@@ -19,8 +19,8 @@
 | D2 | Modelo | `Todo` como no PRD §5: `id` serial, `userId` com relação a `User` e `onDelete: Cascade`, `title`, `done` (default `false`), `createdAt` timestamptz, `@@index([userId])`. O limite de 1–200 caracteres fica no Zod, não no banco. | PRD §5. Mesmo padrão dos outros campos de texto. |
 | D3 | Ordenação | `orderBy: [{ done: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]` no `GET`. O client reaplica o mesmo comparador (`sortTodos` em `web/lib/todos.ts`) depois de cada mudança local. | Pendentes primeiro, cada grupo na ordem de criação. O `id` desempata tarefas criadas no mesmo instante. |
 | D4 | Dono | Todas as queries filtram por `userId`. `PATCH` usa `updateMany({ where: { id, userId } })` e depois lê a linha; `DELETE /todos/:id` usa `deleteMany`. `count === 0` lança `TodoNotFoundError` (`404 { reason: 'todo_not_found' }`). | Uma tarefa de outro usuário dá 404 como se não existisse, sem consulta a mais. |
-| D5 | Limpar concluídas | `DELETE /todos?done=1` → `deleteMany({ where: { userId, done: true } })` → `204`. A query é validada pelo Zod com `done: z.literal('1')`: sem ela, ou com outro valor, `400 { reason: 'invalid_body' }`. | Um `DELETE /todos` sem parâmetro nunca apaga tudo por engano. |
-| D6 | Confirmação | "Limpar concluídas" troca, no lugar, para "Remover N concluídas?" com "Remover" e "Cancelar". O botão só aparece quando há alguma feita. | Decisão do usuário: a ação não tem desfazer. |
+| D5 | Limpar concluídas | `POST /todos/hide-done` → `updateMany({ where: { userId, done: true, hiddenAt: null }, data: { hiddenAt: now } })` → `204`. O `GET` filtra `hiddenAt: null`. As escondidas não são apagadas. (Revisto em 01/12/2026: antes era `DELETE /todos?done=1` com `deleteMany`.) | Decisão do usuário: limpar só tira da vista, o histórico fica no banco. |
+| D6 | Confirmação | "Limpar concluídas" troca, no lugar, para "Limpar N concluídas?" com "Limpar" e "Cancelar". O botão só aparece quando há alguma feita. | Decisão do usuário: a tela não tem como mostrar as escondidas de volta. |
 | D7 | Sem edição | O `PATCH` aceita só `{ done: boolean }` (objeto estrito). | Decisão do usuário. Segue o PRD. |
 | D8 | Otimismo | Marcar, remover e limpar mudam a lista local na hora e chamam o BFF. Em erro, voltam ao estado anterior e mostram a mensagem no card (um 404 é a exceção: remover já atingiu o objetivo e não mostra erro; marcar tira a tarefa da lista e mostra a mensagem). Só o último clique numa tarefa pode desfazer o seu estado. Criar espera a resposta (precisa do `id` real): o input fica desabilitado enquanto isso e é limpo no sucesso. Um 401 vai para `/login`. | PRD §10. Evita marcar uma tarefa sem `id` e bloqueia o Enter duplo. |
 | D9 | Toggle idempotente | O client manda o `done` desejado, não "inverta". | Cliques rápidos: o último vale, sem corrida no servidor. |
@@ -39,7 +39,7 @@ TodoList (client, estado local)
   Enter no input  → POST   /api/todos            → insere a resposta, ordena
   checkbox        → PATCH  /api/todos/:id {done}  (otimista, rollback em erro)
   remover         → DELETE /api/todos/:id         (otimista, rollback em erro)
-  limpar (confirm)→ DELETE /api/todos?done=1      (otimista, rollback em erro)
+  limpar (confirm)→ POST   /api/todos/hide-done   (otimista, rollback em erro)
 ```
 
 ## 4. Modelo de dados
@@ -54,6 +54,7 @@ model Todo {
   title     String
   done      Boolean  @default(false)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  hiddenAt  DateTime? @map("hidden_at") @db.Timestamptz // migration todos_hidden_at (D5)
 
   @@index([userId])
   @@map("todos")
@@ -68,14 +69,14 @@ model Todo {
 | `POST` | `/todos` | `{ title }` | `201 { todo }` |
 | `PATCH` | `/todos/:id` | `{ done }` | `{ todo }` |
 | `DELETE` | `/todos/:id` | — | `204` |
-| `DELETE` | `/todos?done=1` | `done=1` obrigatório | `204` |
+| `POST` | `/todos/hide-done` | — | `204` (esconde as feitas, D5) |
 
-Erros: `400 { reason: 'invalid_body' }` (corpo, query ou `:id` inválido), `404 { reason: 'todo_not_found' }` (não existe ou é de outro usuário). O BFF já cobre as rotas (`/api/todos…`).
+Erros: `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'todo_not_found' }` (não existe, é de outro usuário ou foi escondida). O BFF já cobre as rotas (`/api/todos…`).
 
 ## 6. Backend (`api/src/todos/`)
-- `todos.schema.ts`: `CreateTodoSchema` (`{ title: text(1, 200) }`), `UpdateTodoSchema` (`z.strictObject({ done: z.boolean() })`), `TodoIdSchema` (como `ApplicationIdSchema`) e `ClearTodosQuerySchema` (`{ done: z.literal('1') }`). O helper `text()` sai de `applications.schema.ts` para `common/text.ts` para ser compartilhado.
-- `todos.service.ts`: `list`, `create`, `setDone`, `remove`, `clearDone`, todos recebendo `userId`. `select` só com `id, title, done, createdAt`.
-- `todos.controller.ts`: `@Controller('todos')`, fino, `@Session()` + `ZodValidationPipe`. `@HttpCode(204)` nos dois `DELETE`. As duas rotas `DELETE` não colidem: uma é `/todos`, a outra `/todos/:id`.
+- `todos.schema.ts`: `CreateTodoSchema` (`{ title: text(1, 200) }`), `UpdateTodoSchema` (`z.strictObject({ done: z.boolean() })`), e `TodoIdSchema` (como `ApplicationIdSchema`). O helper `text()` sai de `applications.schema.ts` para `common/text.ts` para ser compartilhado.
+- `todos.service.ts`: `list`, `create`, `setDone`, `remove`, `hideDone`, todos recebendo `userId`. `select` só com `id, title, done, createdAt`.
+- `todos.controller.ts`: `@Controller('todos')`, fino, `@Session()` + `ZodValidationPipe`. `@HttpCode(204)` no `DELETE` e no `hide-done`.
 - `common/errors.ts`: `TodoNotFoundError` (404, `todo_not_found`).
 
 ## 7. Frontend
@@ -90,7 +91,8 @@ Erros: `400 { reason: 'invalid_body' }` (corpo, query ou `:id` inválido), `404 
 
 ## 8. Segurança (checklist)
 - [ ] Toda query de `todos` filtra por `userId` da sessão; id de outro usuário dá 404.
-- [ ] `DELETE /todos` sem `done=1` dá 400, nunca apaga.
+- [ ] `POST /todos/hide-done` só preenche `hidden_at`, nunca apaga.
+- [ ] `PATCH`/`DELETE /todos/:id` numa tarefa escondida dá 404 (nem reaparece pendente, nem é apagada).
 - [ ] Título sanitizado e limitado a 200 caracteres no servidor.
 - [ ] Nenhuma rota nova fora do guard global.
 
@@ -109,13 +111,13 @@ Branch `feature/todos` a partir de `develop`. Um commit por passo, cada um passa
 3. Criar "A", "B" e "C" com Enter: aparecem nessa ordem e o input é limpo. Enter com o input vazio ou só com espaços não faz nada. Um Enter duplo rápido cria uma tarefa só.
 4. Marcar "A": vai para o fim, riscada. Desmarcar: volta para o topo (antes de "B"). Recarregar a página mantém a ordem.
 5. Remover "B": some e não volta ao recarregar.
-6. Marcar "A" e "C": "Limpar concluídas" → "Remover 2 concluídas?". Cancelar não muda nada. Remover limpa as duas.
+6. Marcar "A" e "C": "Limpar concluídas" → "Limpar 2 concluídas?". Cancelar não muda nada. Limpar tira as duas da lista, elas não voltam ao recarregar, e continuam no banco com `hidden_at` preenchido.
 7. Criar umas 20 tarefas: o card rola por dentro e a tabela não desce mais.
 8. Com a API parada, marcar uma tarefa: ela volta ao estado anterior e aparece o erro. Subir a API de novo.
 9. Pelo BFF com o cookie:
-   - `DELETE /api/todos` (sem `done=1`) dá 400;
    - `POST /api/todos` com `{ "title": "" }` ou 201 caracteres dá 400;
    - `PATCH /api/todos/1` com `{ "title": "x" }` dá 400;
+   - `PATCH`/`DELETE /api/todos/:id` de uma tarefa escondida dá 404;
    - um segundo usuário recebe 404 no `PATCH`/`DELETE` de uma tarefa do primeiro e `todos: []` no `GET`.
 10. Mudar um status de candidatura: o gráfico não conta as tarefas, e a lista de tarefas não é recarregada.
 11. No mobile (DevTools), o card ocupa a largura e os botões têm área de toque suficiente.
@@ -128,6 +130,6 @@ Branch `feature/todos` a partir de `develop`. Um commit por passo, cada um passa
 
 ## 11. Mudanças no PRD e no CLAUDE.md
 - **PRD §3 RF11:** "Limpar concluídas" pede confirmação e só aparece quando há tarefas feitas; o card tem altura máxima e rola por dentro.
-- **PRD §6:** `DELETE /todos?done=1`: `done=1` é obrigatório (sem ele, `400`).
+- **PRD §5 e §6 (01/12/2026):** coluna `hidden_at`; "Limpar concluídas" virou `POST /todos/hide-done`, que esconde em vez de apagar.
 - **PRD §10 "Lista de tarefas":** criar espera a resposta do servidor; marcar, remover e limpar são otimistas, com rollback em erro (D8).
 - **CLAUDE.md:** `todos/` na lista de módulos Nest. "Done so far" ganha RF11, com link para `docs/todos.md`.

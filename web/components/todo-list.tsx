@@ -27,7 +27,7 @@ export function TodoList({ initial }: { initial: Todo[] }) {
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // DELETE ?done=1 removes what is done on the server, so it waits for every
+  // POST /hide-done hides what is done on the server, so it waits for every
   // toggle to land, and no toggle starts while it runs.
   const [pendingToggles, setPendingToggles] = useState(0);
   const [clearing, setClearing] = useState(false);
@@ -136,7 +136,8 @@ export function TodoList({ initial }: { initial: Todo[] }) {
     setError(null);
     const removed = todos.filter((todo) => todo.done);
     setTodos((current) => current.filter((todo) => !todo.done));
-    const result = await call('?done=1', { method: 'DELETE' });
+    // Hidden, not deleted: they stay in the database.
+    const result = await call('/hide-done', { method: 'POST' });
     setClearing(false);
     if (result.ok || 'redirected' in result) return;
     setError(result.message);
@@ -199,16 +200,16 @@ export function TodoList({ initial }: { initial: Todo[] }) {
           (confirming ? (
             <div className="flex flex-wrap items-center gap-2">
               <span>
-                {doneCount === 1 ? 'Remover 1 concluída?' : `Remover ${doneCount} concluídas?`}
+                {doneCount === 1 ? 'Limpar 1 concluída?' : `Limpar ${doneCount} concluídas?`}
               </span>
               <Button
                 type="button"
-                variant="destructive"
+                variant="secondary"
                 size="sm"
                 disabled={pendingToggles > 0}
                 onClick={clearDone}
               >
-                Remover
+                Limpar
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>
                 Cancelar
