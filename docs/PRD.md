@@ -55,6 +55,7 @@
 - Lista de tarefas simples na tela inicial
 - Contatos de recrutadores por candidatura, extraídos pela LLM quando a vaga traz e editáveis depois
 - Avaliação do currículo contra uma vaga salva, via LLM, a partir de um PDF enviado
+- Experimentos de candidatura (testes A/B de abordagens, como currículo manual contra gerado por IA), com o funil por variante
 
 ### Fora
 
@@ -179,6 +180,14 @@
 - Só PDF com texto, de até 1 MB. PDF escaneado (sem texto) dá erro claro.
 - A avaliação pode levar até cerca de um minuto. O botão mostra o progresso e avisa disso.
 
+### RF14 — Experimentos de candidatura
+- Um experimento compara abordagens de candidatura (ex.: currículo escrito à mão contra currículo gerado por IA). Tem nome, hipótese opcional, de 2 a 6 variantes (nome e descrição) definidas na criação e fixas depois, e pode estar ativo ou encerrado. Vários podem estar ativos ao mesmo tempo.
+- A **etapa** é opcional (candidatura enviada, em processo ou entrevista) e só decide onde a variante é escolhida: ao mudar uma vaga para essa etapa (ou passar por cima dela, como `applied → interview` para a etapa "em processo"), o formulário de status mostra um select opcional por experimento ativo dela. A etapa não muda depois de criado. Sem etapa, a variante é atribuída só pelos detalhes.
+- Uma vaga tem no máximo uma variante por experimento, e pode estar em vários experimentos (ex.: um de currículo e um de entrevista). A escolha é manual e opcional; na linha expandida, a seção "Experimentos" permite atribuir, trocar ou remover a variante a qualquer momento, também em experimentos encerrados.
+- Os resultados (`/experiments/:id`) mostram, por variante, as vagas que chegaram à etapa (ou enviadas, sem etapa) e o funil a partir dela: quantas tiveram resposta, até onde chegaram (em processo, entrevista, oferta, cumulativo pela etapa mais alta já atingida no histórico) e a situação atual (aguardando, sem resposta/parada, avançou e segue ativa, oferta, rejeitada sem avançar, rejeitada depois de avançar). Cada célula traz o número e a taxa ("3/42 · 7%").
+- Com menos de 10 respostas no total, um aviso diz que as diferenças podem ser acaso. Uma nota fixa lembra do viés de escolher a variante pela vaga.
+- Encerrar tira o experimento dos selects de status, mas os resultados continuam sendo atualizados. Excluir remove o experimento e as atribuições, nunca as vagas.
+
 ---
 
 ## 4. Arquitetura
@@ -250,6 +259,7 @@ api/src/
   extraction/      # extração de vaga (prompt + schema), sobre llm/
   resume-review/   # texto do PDF + avaliação (prompt + schema), sobre llm/
   todos/           # lista de tarefas
+  experiments/     # experimentos A/B: variantes, atribuições, resultados
   llm-settings/    # configuração de provider/modelo/chave por usuário
   activity/        # gráfico de atividade
   common/          # env validado, erros, filtros, utilitários (SSRF, crypto)
@@ -382,6 +392,41 @@ create index on resume_reviews (application_id, created_at desc);
 
 - `verdict` e `score` são copiados para colunas para o card ler sem abrir o `result`.
 
+### `experiments`, `variants`, `application_variants`
+
+```sql
+create table experiments (
+  id          serial primary key,
+  user_id     text not null references "user"(id) on delete cascade,
+  name        text not null,
+  hypothesis  text,
+  stage       text,                     -- 'applied' | 'in_process' | 'interview' | null
+  status      text not null default 'active',  -- 'active' | 'closed'
+  created_at  timestamptz not null default now()
+);
+
+create table variants (
+  id             serial primary key,
+  experiment_id  int not null references experiments(id) on delete cascade,
+  name           text not null,
+  description    text,
+  unique (id, experiment_id),
+  unique (experiment_id, name)
+);
+
+create table application_variants (
+  application_id  int not null references applications(id) on delete cascade,
+  experiment_id   int not null references experiments(id) on delete cascade,
+  variant_id      int not null,
+  assigned_at     timestamptz not null default now(),
+  primary key (application_id, experiment_id),
+  foreign key (variant_id, experiment_id) references variants(id, experiment_id) on delete cascade
+);
+```
+
+- A FK composta impede atribuir a variante de outro experimento. A PK garante uma variante por experimento por vaga.
+- Nenhum resultado é guardado: o funil sai dos `events` das vagas atribuídas na consulta.
+
 ---
 
 ## 6. API
@@ -396,9 +441,9 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
 | `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`group by`) sobre `events` das candidaturas do usuário |
 | `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }] }`: as mudanças de status do dia, da mais recente à mais antiga. `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
-| `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null`. Carregado ao expandir a linha |
+| `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null` e `experiments` (os ativos mais os encerrados em que a vaga está, cada um com `variants` e o `variantId` atribuído ou `null`). Carregado ao expandir a linha |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
-| `POST` | `/applications/:id/transitions` | `{ to, note? }` (nota até 2000 caracteres) → `201 { event }`, via `transition()` |
+| `POST` | `/applications/:id/transitions` | `{ to, note?, assignments? }` (nota até 2000 caracteres; `assignments: [{ experimentId, variantId }]`, até 20) → `201 { event }`, via `transition()`, que grava as atribuições na mesma transação |
 | `POST` | `/applications/:id/contacts` | `{ name?, role?, email?, linkedinUrl?, notes? }` → `201 { contact }` |
 | `PATCH` | `/contacts/:id` | Mesmos campos, parciais → `{ contact }` |
 | `DELETE` | `/contacts/:id` | `204` |
@@ -409,6 +454,13 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `PATCH` | `/todos/:id` | `{ done }` → `{ todo }` |
 | `DELETE` | `/todos/:id` | `204` |
 | `DELETE` | `/todos?done=1` | Remove as feitas → `204`. `done=1` é obrigatório: sem ele, `400` |
+| `GET` | `/experiments` | `{ experiments: [{ id, name, hypothesis, stage, status, createdAt, variants: [{ id, name, description, count }] }] }`, ativos primeiro e os mais recentes primeiro |
+| `POST` | `/experiments` | `{ name, hypothesis?, stage, variants: [{ name, description? }] }` (2–6 variantes, nomes únicos) → `201 { experiment }` |
+| `PATCH` | `/experiments/:id` | `{ name?, hypothesis?, status? }` → `{ experiment }`. Etapa e variantes não mudam |
+| `DELETE` | `/experiments/:id` | `204`; leva as variantes e as atribuições |
+| `GET` | `/experiments/:id/results` | `{ experiment, variants: [{ id, name, description, applications: [{ id, company, title, status, stale, reachedStage }] }] }`. `reachedStage` é a etapa mais alta entre os `to_status` dos eventos (`saved < applied < in_process < interview < offer`); o funil é agregado no front |
+| `PUT` | `/applications/:id/experiments/:experimentId` | `{ variantId }` → `{ assignment }` |
+| `DELETE` | `/applications/:id/experiments/:experimentId` | `204` (idempotente) |
 | `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
@@ -429,6 +481,8 @@ Erros do `POST /applications/:id/resume-reviews`:
 | `422 { reason: 'resume_unreadable' }` | Não é PDF, PDF corrompido ou com menos de ~200 caracteres de texto (escaneado) | "Não consegui ler o texto do PDF" |
 | `422 { reason: 'review_failed' }` | Zod falhou após o retry | Mostrar "tente de novo" |
 | `412` / `422` / `502` | Os mesmos `llm_not_configured`, `invalid_api_key`, `llm_config_invalid`, `llm_unavailable` do `/extract` | Os mesmos do `/extract` |
+
+Erros dos experimentos: `400 { reason: 'invalid_body' }`, `404 { reason: 'experiment_not_found' | 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_assignment' }` (variante de outro experimento ou, numa transição, experimento encerrado ou de outra etapa; a transição inteira é desfeita).
 
 Erros do `PUT /settings/llm`: `400 { reason: 'invalid_body' }`, `400 { reason: 'api_key_required' }` (sem chave salva para o provider), `422 { reason: 'invalid_api_key' }` (provider recusou a chave), `502 { reason: 'provider_unavailable' }` (não deu para validar).
 
@@ -784,6 +838,8 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 | `/` | Gráfico de atividade + lista de tarefas + lista de candidaturas + botão "Importar vaga" |
 | `/import` | Input de link → formulário de revisão → salvar |
 | `/settings` | Troca de senha; provider, modelo e API key da LLM |
+| `/experiments` | Lista de experimentos (etapa, status, vagas por variante) + "Novo experimento" |
+| `/experiments/:id` | Resultados por variante (RF14), encerrar/reabrir e excluir |
 
 ### Lista de candidaturas
 
@@ -793,6 +849,7 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
   - Esquerda: detalhes (stack, contrato, local, link da vaga, notas), o texto da vaga recolhível e a ação de mudar status: select só com as transições válidas, anotação opcional e "Salvar" (não há desfazer).
   - Direita: timeline vertical do histórico.
   - **Contatos** (nos detalhes): cada um com nome, cargo, email (`mailto:`) e LinkedIn (nova aba, `rel="noopener noreferrer"`). Editar e remover ficam inline, e "Adicionar contato" abre o mesmo mini-formulário.
+  - **Experimentos** (nos detalhes): um select de variante por experimento, que salva ao mudar. No formulário de status, os experimentos ativos da etapa escolhida ganham um select opcional.
   - **Avaliação de currículo** (nos detalhes): área de drop (só `.pdf`, ≤ 1.000.000 bytes, checado também no client) + "Avaliar". Ao lado, o card da última avaliação, que abre um `Dialog` do shadcn com as seções (veredito e nota no topo, tabela de requisitos, red flags, keywords, pontos fortes, reescritas "antes → depois", perguntas) e o texto do currículo recolhível no fim. O modal busca `GET /resume-reviews/:id` ao abrir.
 - Detalhes e eventos são carregados **só ao expandir** a linha (`GET /applications/:id`), no layout visível. Várias linhas podem ficar abertas.
 - Depois de mudar o status, a lista é recarregada do servidor (`router.refresh()`): a linha pode mudar de grupo ou sair do filtro ativo.

@@ -117,3 +117,16 @@ export class TodoNotFoundError extends DomainError {
   readonly status = HttpStatus.NOT_FOUND;
   readonly reason = 'todo_not_found';
 }
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class ExperimentNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'experiment_not_found';
+}
+
+// The variant isn't one of the experiment's, or, in a status change, the
+// experiment is closed or belongs to another stage. The message is for logs only.
+export class InvalidAssignmentError extends DomainError {
+  readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
+  readonly reason = 'invalid_assignment';
+}

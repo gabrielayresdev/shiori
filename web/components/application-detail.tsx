@@ -3,10 +3,12 @@
 import { ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { ApplicationExperiments } from '@/components/application-experiments';
 import { StatusChangeForm } from '@/components/status-change-form';
 import { Timeline } from '@/components/timeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import type { ApplicationExperiment } from '@/lib/experiments';
 import { formatDate } from '@/lib/format';
 import type { ApplicationDetail as Detail, TimelineEvent } from '@/lib/job-data';
 import {
@@ -16,7 +18,12 @@ import {
   transitionErrorMessage,
 } from '@/lib/labels';
 
-type Loaded = { application: Detail; events: TimelineEvent[]; now: number };
+type Loaded = {
+  application: Detail;
+  events: TimelineEvent[];
+  experiments: ApplicationExperiment[];
+  now: number;
+};
 // reloadError: a reload failed after a load worked; the old data stays on screen.
 type State =
   | { kind: 'loading' }
@@ -63,6 +70,7 @@ export function ApplicationDetail({ id }: { id: number }) {
         kind: 'ready',
         application: json.application,
         events: json.events,
+        experiments: json.experiments ?? [],
         now: Date.now(),
       });
     })();
@@ -87,7 +95,7 @@ export function ApplicationDetail({ id }: { id: number }) {
     );
   }
 
-  const { application: app, events, now, reloadError } = state;
+  const { application: app, events, experiments, now, reloadError } = state;
   return (
     <div className="grid gap-6 md:grid-cols-2">
       <div className="grid content-start gap-4">
@@ -117,6 +125,12 @@ export function ApplicationDetail({ id }: { id: number }) {
           key={app.status}
           applicationId={app.id}
           current={app.status}
+          experiments={experiments}
+          onChanged={reload}
+        />
+        <ApplicationExperiments
+          applicationId={app.id}
+          experiments={experiments}
           onChanged={reload}
         />
       </div>
