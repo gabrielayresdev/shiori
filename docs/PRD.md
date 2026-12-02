@@ -152,7 +152,7 @@
 - Na `/`, entre o gráfico de atividade e a tabela, um card com uma lista de tarefas do usuário. Cada tarefa tem só um título e se está feita.
 - As tarefas são globais, sem ligação com uma candidatura.
 - Um input "Nova tarefa" adiciona com Enter. Um checkbox marca e desmarca. Um botão remove a tarefa.
-- As pendentes vêm primeiro, na ordem em que foram criadas. As feitas vão para o fim, riscadas. "Limpar concluídas" remove todas as feitas de uma vez, depois de uma confirmação, e só aparece quando há alguma feita.
+- As pendentes vêm primeiro, na ordem em que foram criadas. As feitas vão para o fim, riscadas. "Limpar concluídas" esconde todas as feitas de uma vez, depois de uma confirmação, e só aparece quando há alguma feita. Elas não são apagadas: ficam no banco, só deixam de aparecer na lista.
 - A lista tem altura máxima e rola por dentro do card, sem empurrar a tabela para baixo.
 - Marcar uma tarefa não conta no gráfico de atividade.
 
@@ -348,7 +348,8 @@ create table todos (
   user_id     text not null references "user"(id) on delete cascade,
   title       text not null,           -- 1–200 caracteres
   done        boolean not null default false,
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  hidden_at   timestamptz              -- "Limpar concluídas": não aparece mais na lista
 );
 
 create index on todos (user_id);
@@ -449,11 +450,11 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `DELETE` | `/contacts/:id` | `204` |
 | `POST` | `/applications/:id/resume-reviews` | `multipart/form-data` com `file` (PDF) → `201 { review: { id, verdict, score, createdAt } }`. Síncrono |
 | `GET` | `/resume-reviews/:id` | `{ review: { id, verdict, score, result, resumeText, model, createdAt } }` |
-| `GET` | `/todos` | `{ todos: [{ id, title, done, createdAt }] }`: pendentes, depois as feitas, cada grupo por `created_at` |
+| `GET` | `/todos` | `{ todos: [{ id, title, done, createdAt }] }`: só as não escondidas; pendentes, depois as feitas, cada grupo por `created_at` |
 | `POST` | `/todos` | `{ title }` → `201 { todo }` |
 | `PATCH` | `/todos/:id` | `{ done }` → `{ todo }` |
 | `DELETE` | `/todos/:id` | `204` |
-| `DELETE` | `/todos?done=1` | Remove as feitas → `204`. `done=1` é obrigatório: sem ele, `400` |
+| `POST` | `/todos/hide-done` | Esconde as feitas (preenche `hidden_at`, não apaga) → `204` |
 | `GET` | `/experiments` | `{ experiments: [{ id, name, hypothesis, stage, status, createdAt, variants: [{ id, name, description, count }] }] }`, ativos primeiro e os mais recentes primeiro |
 | `POST` | `/experiments` | `{ name, hypothesis?, stage, variants: [{ name, description? }] }` (2–6 variantes, nomes únicos) → `201 { experiment }` |
 | `PATCH` | `/experiments/:id` | `{ name?, hypothesis?, status? }` → `{ experiment }`. Etapa e variantes não mudam |

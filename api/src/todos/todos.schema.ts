@@ -18,8 +18,3 @@ export const UpdateTodoSchema = z.strictObject({
 export type UpdateTodo = z.infer<typeof UpdateTodoSchema>;
 
 export const TodoIdSchema = RouteIdSchema;
-
-// DELETE /todos?done=1. Required, so a bare DELETE /todos never removes anything.
-export const ClearTodosQuerySchema = z.object({
-  done: z.literal('1'),
-});

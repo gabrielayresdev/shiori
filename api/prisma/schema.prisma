@@ -155,6 +155,8 @@ model Todo {
   title     String
   done      Boolean  @default(false)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  // Set by "Limpar concluídas": the todo is kept but no longer listed.
+  hiddenAt  DateTime? @map("hidden_at") @db.Timestamptz
 
   @@index([userId])
   @@map("todos")
