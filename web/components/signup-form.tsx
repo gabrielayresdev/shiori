@@ -1,15 +1,16 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
+import { AuthSwitch } from '@/components/auth-switch';
+import { FormAlert } from '@/components/form-alert';
 import { FormField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
-import { SignupSchema } from '@/lib/auth-schemas';
+import { MIN_PASSWORD_LENGTH, SignupSchema } from '@/lib/auth-schemas';
 import { authErrorMessage } from '@/lib/labels';
 
 export function SignupForm() {
@@ -34,6 +35,7 @@ export function SignupForm() {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4" noValidate>
+      {formError && <FormAlert>{formError}</FormAlert>}
       <FormField
         id="name"
         label="Nome"
@@ -54,23 +56,14 @@ export function SignupForm() {
         label="Senha"
         type="password"
         autoComplete="new-password"
+        hint={`Mínimo de ${MIN_PASSWORD_LENGTH} caracteres.`}
         error={errors.password?.message}
         {...register('password')}
       />
-      {formError && (
-        <p className="text-sm text-destructive" role="alert">
-          {formError}
-        </p>
-      )}
-      <Button type="submit" disabled={isSubmitting}>
+      <Button type="submit" disabled={isSubmitting} className="mt-1 w-full">
         {isSubmitting ? 'Criando conta…' : 'Criar conta'}
       </Button>
-      <p className="text-center text-sm text-muted-foreground">
-        Já tem conta?{' '}
-        <Link href="/login" className="underline underline-offset-4">
-          Entrar
-        </Link>
-      </p>
+      <AuthSwitch question="Já tem conta?" href="/login" label="Entrar" />
     </form>
   );
 }

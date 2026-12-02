@@ -1,11 +1,12 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
+import { AuthSwitch } from '@/components/auth-switch';
+import { FormAlert } from '@/components/form-alert';
 import { FormField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
@@ -34,11 +35,13 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4" noValidate>
+      {formError && <FormAlert>{formError}</FormAlert>}
       <FormField
         id="email"
         label="Email"
         type="email"
         autoComplete="email"
+        placeholder="voce@email.com"
         error={errors.email?.message}
         {...register('email')}
       />
@@ -50,20 +53,10 @@ export function LoginForm() {
         error={errors.password?.message}
         {...register('password')}
       />
-      {formError && (
-        <p className="text-sm text-destructive" role="alert">
-          {formError}
-        </p>
-      )}
-      <Button type="submit" disabled={isSubmitting}>
+      <Button type="submit" disabled={isSubmitting} className="mt-1 w-full">
         {isSubmitting ? 'Entrando…' : 'Entrar'}
       </Button>
-      <p className="text-center text-sm text-muted-foreground">
-        Recebeu um convite?{' '}
-        <Link href="/signup" className="underline underline-offset-4">
-          Criar conta
-        </Link>
-      </p>
+      <AuthSwitch question="Recebeu um convite?" href="/signup" label="Criar conta" />
     </form>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ExternalLink } from 'lucide-react';
+import { ChevronRight, ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ApplicationExperiments } from '@/components/application-experiments';
@@ -17,6 +17,8 @@ import {
   SENIORITY_LABEL,
   transitionErrorMessage,
 } from '@/lib/labels';
+import { useCollapse } from '@/lib/use-collapse';
+import { cn } from '@/lib/utils';
 
 type Loaded = {
   application: Detail;
@@ -97,7 +99,7 @@ export function ApplicationDetail({ id }: { id: number }) {
 
   const { application: app, events, experiments, now, reloadError } = state;
   return (
-    <div className="grid gap-6 md:grid-cols-2">
+    <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(220px,280px)]">
       <div className="grid content-start gap-4">
         {reloadError && (
           <div className="flex flex-wrap items-center gap-3">
@@ -110,16 +112,7 @@ export function ApplicationDetail({ id }: { id: number }) {
           </div>
         )}
         <Details app={app} />
-        {app.rawText && (
-          <details className="group rounded-md border">
-            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-              Descrição da vaga
-            </summary>
-            <p className="max-h-96 overflow-y-auto border-t px-3 py-2 text-sm whitespace-pre-wrap">
-              {app.rawText}
-            </p>
-          </details>
-        )}
+        {app.rawText && <JobDescription id={app.id} text={app.rawText} />}
         {/* Keyed by status: a new status resets a choice that is no longer valid. */}
         <StatusChangeForm
           key={app.status}
@@ -135,7 +128,7 @@ export function ApplicationDetail({ id }: { id: number }) {
         />
       </div>
       <section aria-label="Histórico" className="grid content-start gap-2">
-        <h3 className="text-sm font-medium">Histórico</h3>
+        <h3 className="font-medium">Histórico</h3>
         <Timeline events={events} now={now} />
       </section>
     </div>
@@ -153,16 +146,21 @@ function Details({ app }: { app: Detail }) {
   if (app.contract) items.push({ label: 'Contrato', value: CONTRACT_LABEL[app.contract] });
   if (app.remote) items.push({ label: 'Modelo', value: REMOTE_LABEL[app.remote] });
   if (app.location) items.push({ label: 'Local', value: app.location });
-  if (app.deadline) items.push({ label: 'Prazo', value: formatDate(app.deadline) });
-  if (app.appliedAt) items.push({ label: 'Aplicada em', value: formatDate(app.appliedAt) });
+  if (app.deadline)
+    items.push({ label: 'Prazo', value: <span className="num">{formatDate(app.deadline)}</span> });
+  if (app.appliedAt)
+    items.push({
+      label: 'Aplicada em',
+      value: <span className="num">{formatDate(app.appliedAt)}</span>,
+    });
 
   return (
     <div className="grid gap-3">
       {items.length > 0 && (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           {items.map((item) => (
             <div key={item.label}>
-              <dt className="text-xs text-muted-foreground">{item.label}</dt>
+              <dt className="t-small text-muted-foreground">{item.label}</dt>
               <dd>{item.value}</dd>
             </div>
           ))}
@@ -170,7 +168,7 @@ function Details({ app }: { app: Detail }) {
       )}
       {app.stack.length > 0 && (
         <div className="grid gap-1">
-          <span className="text-xs text-muted-foreground">Stack</span>
+          <span className="t-small text-muted-foreground">Stack</span>
           <div className="flex flex-wrap gap-1">
             {app.stack.map((tech) => (
               <Badge key={tech} variant="outline">
@@ -182,19 +180,54 @@ function Details({ app }: { app: Detail }) {
       )}
       {app.notes && (
         <div className="grid gap-1">
-          <span className="text-xs text-muted-foreground">Notas</span>
-          <p className="text-sm whitespace-pre-wrap">{app.notes}</p>
+          <span className="t-small text-muted-foreground">Notas</span>
+          <p className="whitespace-pre-wrap">{app.notes}</p>
         </div>
       )}
       <a
         href={app.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 justify-self-start text-sm underline-offset-4 hover:underline"
+        className="inline-flex items-center gap-1 justify-self-start text-primary underline-offset-4 hover:underline"
       >
         Abrir vaga
         <ExternalLink className="size-3.5" aria-hidden />
       </a>
+    </div>
+  );
+}
+
+// The job's raw text, collapsed by default; opens and closes with the same
+// slide as the row.
+function JobDescription({ id, text }: { id: number; text: string }) {
+  const [open, setOpen] = useState(false);
+  const { mounted, outerProps } = useCollapse(open);
+  const panelId = `job-description-${id}`;
+  return (
+    <div className="rounded-md border bg-card">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={mounted ? panelId : undefined}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-1.5 rounded-md px-3 py-2 text-left t-small font-medium hover:bg-sunken/60"
+      >
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'size-4 text-muted-foreground transition-transform motion-reduce:transition-none',
+            open && 'rotate-90',
+          )}
+        />
+        Descrição da vaga
+      </button>
+      {mounted && (
+        <div id={panelId} {...outerProps}>
+          <p className="max-h-96 overflow-y-auto border-t px-3 py-2 text-sm whitespace-pre-wrap">
+            {text}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
