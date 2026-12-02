@@ -10,10 +10,12 @@ export type NewEvent = {
   // Portuguese: shown to the user in the timeline.
   note?: string;
   metadata?: Prisma.InputJsonValue;
+  // Defaults to now(); transition() passes the instant it wrote to last_event_at.
+  createdAt?: Date;
 };
 
 // Inserts a timeline event inside the caller's transaction. Used by the
-// initial event on create and, later, by transition(). It never touches
+// initial event on create and by transition(). It never touches
 // applications.status or last_event_at.
 export function insertEvent(tx: Prisma.TransactionClient, event: NewEvent) {
   return tx.event.create({ data: event });

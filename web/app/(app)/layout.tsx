@@ -27,6 +27,9 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
             <Link href="/import" className="hover:text-foreground">
               Importar vaga
             </Link>
+            <Link href="/experiments" className="hover:text-foreground">
+              Experimentos
+            </Link>
             <Link href="/settings" className="hover:text-foreground">
               Configurações
             </Link>

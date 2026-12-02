@@ -98,3 +98,35 @@ export class LlmUnavailableError extends DomainError {
   readonly status = HttpStatus.BAD_GATEWAY;
   readonly reason = 'llm_unavailable';
 }
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class ApplicationNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'application_not_found';
+}
+
+// Not in TRANSITIONS, the status changed meanwhile, or a non-user actor tried
+// to undo a decision the user made. The message is for logs only.
+export class InvalidTransitionError extends DomainError {
+  readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
+  readonly reason = 'invalid_transition';
+}
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class TodoNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'todo_not_found';
+}
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class ExperimentNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'experiment_not_found';
+}
+
+// The variant isn't one of the experiment's, or, in a status change, the
+// experiment is closed or belongs to another stage. The message is for logs only.
+export class InvalidAssignmentError extends DomainError {
+  readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
+  readonly reason = 'invalid_assignment';
+}

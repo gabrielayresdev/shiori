@@ -18,3 +18,17 @@ export type Contract = (typeof CONTRACTS)[number];
 
 export const REMOTES = ['remote', 'hybrid', 'onsite'] as const;
 export type Remote = (typeof REMOTES)[number];
+
+// Allowed status changes (PRD §9). transition() is the only place that applies them.
+export const TRANSITIONS: Record<Status, readonly Status[]> = {
+  saved: ['applied', 'rejected'],
+  applied: ['in_process', 'interview', 'offer', 'rejected'],
+  in_process: ['interview', 'offer', 'rejected'],
+  interview: ['in_process', 'interview', 'offer', 'rejected'],
+  offer: ['rejected'],
+  // The company got back in touch.
+  rejected: ['in_process'],
+};
+
+// Statuses a non-user actor can't leave when the user set them (PRD §9).
+export const MANUAL_DECISIONS: readonly Status[] = ['rejected', 'offer'];

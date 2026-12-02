@@ -9,17 +9,19 @@ datasource db {
 }
 
 model User {
-  id            String       @id
+  id            String        @id
   name          String
   email         String
-  emailVerified Boolean      @default(false)
+  emailVerified Boolean       @default(false)
   image         String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
   sessions      Session[]
   accounts      Account[]
   llmSettings   LlmSettings?
   applications  Application[]
+  todos         Todo[]
+  experiments   Experiment[]
 
   @@unique([email])
   @@map("user")
@@ -97,31 +99,33 @@ enum ActorType {
 }
 
 model Application {
-  id          Int       @id @default(autoincrement())
-  userId      String    @map("user_id")
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                 Int                  @id @default(autoincrement())
+  userId             String               @map("user_id")
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   // 'linkedin' | 'other' (later 'gupy', 'inhire'...)
-  source      String
-  externalId  String    @map("external_id")
-  url         String
-  company     String
-  title       String
+  source             String
+  externalId         String               @map("external_id")
+  url                String
+  company            String
+  title              String
   // Domain enums are text, validated by Zod (applications/application.constants.ts).
-  seniority   String?
-  contract    String?
-  location    String?
-  remote      String?
-  stack       String[]  @default([])
-  deadline    DateTime? @db.Date
+  seniority          String?
+  contract           String?
+  location           String?
+  remote             String?
+  stack              String[]             @default([])
+  deadline           DateTime?            @db.Date
   // Written only by the create default and transition().
-  status      String    @default("saved")
-  appliedAt   DateTime? @map("applied_at") @db.Date
-  notes       String?
+  status             String               @default("saved")
+  appliedAt          DateTime?            @map("applied_at") @db.Date
+  notes              String?
   // { text }: the job text sent to the LLM.
-  raw         Json?
-  lastEventAt DateTime  @default(now()) @map("last_event_at") @db.Timestamptz
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  events      Event[]
+  raw                Json?
+  lastEventAt        DateTime             @default(now()) @map("last_event_at") @db.Timestamptz(3)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  events             Event[]
+  // RF14: at most one variant per experiment.
+  experimentVariants ApplicationVariant[]
 
   @@unique([userId, source, externalId])
   @@map("applications")
@@ -141,4 +145,70 @@ model Event {
 
   @@index([applicationId, createdAt(sort: Desc)])
   @@map("events")
+}
+
+model Todo {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // 1–200 characters, validated by Zod (todos/todos.schema.ts).
+  title     String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  // Set by "Limpar concluídas": the todo is kept but no longer listed.
+  hiddenAt  DateTime? @map("hidden_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("todos")
+}
+
+// RF14: an A/B test of an application approach (e.g. a hand-written vs an
+// AI-written resume). Results are computed from the events of the assigned
+// applications, nothing is stored about the outcome.
+model Experiment {
+  id          Int                  @id @default(autoincrement())
+  userId      String               @map("user_id")
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  hypothesis  String?
+  // EXPERIMENT_STAGES or null, validated by Zod (experiments/experiment.constants.ts).
+  // Only decides where the variant select shows up.
+  stage       String?
+  // 'active' | 'closed'
+  status      String               @default("active")
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  variants    Variant[]
+  assignments ApplicationVariant[]
+
+  @@index([userId])
+  @@map("experiments")
+}
+
+model Variant {
+  id           Int                  @id @default(autoincrement())
+  experimentId Int                  @map("experiment_id")
+  experiment   Experiment           @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  assignments  ApplicationVariant[]
+
+  // Target of the composite FK below, so a variant can't be assigned under
+  // another experiment.
+  @@unique([id, experimentId])
+  @@unique([experimentId, name])
+  @@map("variants")
+}
+
+model ApplicationVariant {
+  applicationId Int         @map("application_id")
+  experimentId  Int         @map("experiment_id")
+  variantId     Int         @map("variant_id")
+  assignedAt    DateTime    @default(now()) @map("assigned_at") @db.Timestamptz
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  experiment    Experiment  @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  variant       Variant     @relation(fields: [variantId, experimentId], references: [id, experimentId], onDelete: Cascade)
+
+  @@id([applicationId, experimentId])
+  @@index([experimentId, variantId])
+  @@map("application_variants")
 }

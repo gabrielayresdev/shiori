@@ -1,4 +1,5 @@
 // Translations of backend codes to the Portuguese shown on the site.
+import type { ExperimentStage, ExperimentStatus } from '@/lib/experiments';
 import type { Contract, Remote, Seniority, Status } from '@/lib/job-data';
 
 export const AUTH_ERROR_LABEL: Record<string, string> = {
@@ -54,6 +55,46 @@ export const STATUS_LABEL: Record<Status, string> = {
   rejected: 'Reprovada',
 };
 
+// Badge colors per status.
+export const STATUS_BADGE_CLASS: Record<Status, string> = {
+  saved: 'bg-muted text-foreground',
+  applied: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  in_process: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  interview: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  offer: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  rejected: 'bg-red-500/15 text-red-700 dark:text-red-300',
+};
+
+// The option shown in the status select; repeating interview is a new one.
+export function transitionLabel(from: Status, to: Status): string {
+  return from === to && to === 'interview' ? 'Nova entrevista' : STATUS_LABEL[to];
+}
+
+// Timeline actor for actor_type 'user': the application is always the user's own.
+export const USER_ACTOR_LABEL = 'Você';
+
+export const TRANSITION_ERROR_LABEL: Record<string, string> = {
+  invalid_transition:
+    'Essa mudança não é permitida a partir do status atual. Os dados foram atualizados.',
+  application_not_found: 'Candidatura não encontrada. Ela pode ter sido removida.',
+  invalid_body: 'Dados inválidos. Confira os campos.',
+  invalid_assignment:
+    'Uma das variantes escolhidas não pode ser atribuída (o experimento pode ter sido encerrado). Nada foi salvo.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as extractErrorMessage: { reason } from the API, { code } from the BFF.
+export function transitionErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && TRANSITION_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
+export const ACTIVITY_DAY_ERROR = 'Não foi possível carregar as atualizações do dia.';
+
+export const STALE_LABEL = 'Sem resposta';
+export const EXPIRED_LABEL = 'Prazo vencido';
+
 export const SENIORITY_LABEL: Record<Seniority, string> = {
   intern: 'Estágio',
   junior: 'Júnior',
@@ -101,4 +142,52 @@ const GENERIC_EXTRACT_ERROR = 'Não foi possível concluir. Tente de novo.';
 export function extractErrorMessage(body: { reason?: string; code?: string }): string {
   const key = body.reason ?? body.code;
   return (key && EXTRACT_ERROR_LABEL[key]) || GENERIC_EXTRACT_ERROR;
+}
+
+export const TODO_ERROR_LABEL: Record<string, string> = {
+  todo_not_found: 'Esta tarefa não existe mais. Recarregue a página.',
+  invalid_body: 'Tarefa inválida.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function todoErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && TODO_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
+export const TODOS_LOAD_ERROR = 'Não foi possível carregar as tarefas.';
+
+// RF14.
+export const EXPERIMENT_STAGE_LABEL: Record<ExperimentStage, string> = {
+  applied: 'Candidatura enviada',
+  in_process: 'Em processo',
+  interview: 'Entrevista',
+};
+export const NO_STAGE_LABEL = 'Sem etapa';
+
+export function experimentStageLabel(stage: ExperimentStage | null): string {
+  return stage ? EXPERIMENT_STAGE_LABEL[stage] : NO_STAGE_LABEL;
+}
+
+export const EXPERIMENT_STATUS_LABEL: Record<ExperimentStatus, string> = {
+  active: 'Ativo',
+  closed: 'Encerrado',
+};
+
+export const EXPERIMENT_ERROR_LABEL: Record<string, string> = {
+  experiment_not_found: 'Experimento não encontrado. Ele pode ter sido excluído.',
+  application_not_found: TRANSITION_ERROR_LABEL.application_not_found,
+  invalid_assignment:
+    'Essa variante não pode ser atribuída (o experimento pode ter sido encerrado ou mudado). Recarregue a página.',
+  invalid_body: 'Dados inválidos. Confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function experimentErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && EXPERIMENT_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
 }

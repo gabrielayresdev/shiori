@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { JobForm } from '@/components/job-form';
 import { Button } from '@/components/ui/button';
+import { applicationHref } from '@/lib/anchors';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -149,7 +150,7 @@ export function ImportFlow() {
         <p className="text-sm" role="status">
           Você já salvou esta vaga.{' '}
           {/* A plain link: a full navigation makes :target highlight the item. */}
-          <a href={`/#app-${state.applicationId}`} className="underline underline-offset-4">
+          <a href={applicationHref(state.applicationId)} className="underline underline-offset-4">
             Ver candidatura
           </a>
         </p>
