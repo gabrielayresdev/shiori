@@ -2,22 +2,18 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
+/* Shiori design system v0.1 (docs/design-system.md). Token names follow
+   shadcn, so the components pick up new values from here. */
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
+  --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
+  --font-heading: var(--font-geist-sans);
+  --font-wordmark: var(--font-noto-serif-jp);
   --color-activity-0: var(--activity-0);
   --color-activity-1: var(--activity-1);
   --color-activity-2: var(--activity-2);
@@ -31,6 +27,8 @@
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-sunken: var(--sunken);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
@@ -40,96 +38,150 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-shu: var(--shu);
+  --color-shu-text: var(--shu-text);
+  --color-shu-soft: var(--shu-soft);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-status-saved: var(--status-saved);
+  --color-status-saved-foreground: var(--status-saved-foreground);
+  --color-status-applied: var(--status-applied);
+  --color-status-applied-foreground: var(--status-applied-foreground);
+  --color-status-in-process: var(--status-in-process);
+  --color-status-in-process-foreground: var(--status-in-process-foreground);
+  --color-status-interview: var(--status-interview);
+  --color-status-interview-foreground: var(--status-interview-foreground);
+  --color-status-offer: var(--status-offer);
+  --color-status-offer-foreground: var(--status-offer-foreground);
+  --color-status-rejected: var(--status-rejected);
+  --color-status-rejected-foreground: var(--status-rejected-foreground);
+  --color-flag-stale: var(--flag-stale);
+  --color-flag-expired: var(--flag-expired);
+  /* Radius: sm 3, base 4, lg 6 (px), plus pill (rounded-full). */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
+  --radius-3xl: 6px;
+  --radius-4xl: 9999px;
+  /* Shadow only on popovers and menus. */
+  --shadow-md: var(--shadow-pop);
+  --shadow-lg: var(--shadow-pop);
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --activity-0: oklch(0.94 0 0);
-  --activity-1: oklch(0.87 0.1 152);
-  --activity-2: oklch(0.75 0.15 152);
-  --activity-3: oklch(0.62 0.16 152);
-  --activity-4: oklch(0.48 0.13 152);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  /* Paper and ink. */
+  --background: #f7f4ec;
+  --card: #fbfaf6;
+  --sunken: #efebe1;
+  --border: #e2dcce;
+  --border-strong: #cfc7b5;
+  --foreground: #1f1e1c;
+  --muted-foreground: #6b655a;
+  /* Ai-zome (indigo): actions. */
+  --primary: #2e4b73;
+  --primary-hover: #253e60;
+  --primary-foreground: #fbfaf6;
+  --primary-soft: #e2e8f1;
+  --ring: #5a77a3;
+  /* Shu (vermilion): marks only. --shu is decorative; text uses --shu-text. */
+  --shu: #c8472d;
+  --shu-text: #a83a24;
+  --shu-soft: #f6e3dc;
+  --destructive: #a83a24;
+
+  /* shadcn names mapped onto the palette. */
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--sunken);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--sunken);
+  --accent: var(--sunken);
+  --accent-foreground: var(--foreground);
+  --input: var(--border-strong);
+  --radius: 4px;
+  --shadow-pop: 0 4px 16px -4px rgb(31 30 28 / 0.12), 0 1px 2px rgb(31 30 28 / 0.06);
+
+  /* Status pills (filled) and flags (outlined, on --card). */
+  --status-saved: #ece7dc;
+  --status-saved-foreground: #4a463e;
+  --status-applied: #e2e8f1;
+  --status-applied-foreground: #2a4670;
+  --status-in-process: #ece5f1;
+  --status-in-process-foreground: #5b3e78;
+  --status-interview: #f4e8c6;
+  --status-interview-foreground: #6b4e0f;
+  --status-offer: #e1ecdd;
+  --status-offer-foreground: #2e5a2e;
+  --status-rejected: #f3e0d8;
+  --status-rejected-foreground: #8a3220;
+  --flag-stale: #6b655a;
+  --flag-expired: #a83a24;
+
+  /* Charts: activity is one hue (ai) fading into the paper; variants are categorical. */
+  --activity-0: #ece7dc;
+  --activity-1: #c9d3e3;
+  --activity-2: #93a8c8;
+  --activity-3: #5a77a3;
+  --activity-4: #2e4b73;
+  --chart-1: #2e4b73;
+  --chart-2: #c58b2a;
+  --chart-3: #5e8c5a;
+  --chart-4: #8e6bae;
+  --chart-5: #8e877a;
 }
 
+/* Not switched on yet: nothing sets the .dark class. */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --activity-0: oklch(0.269 0 0);
-  --activity-1: oklch(0.38 0.08 152);
-  --activity-2: oklch(0.5 0.12 152);
-  --activity-3: oklch(0.63 0.15 152);
-  --activity-4: oklch(0.78 0.17 152);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #171614;
+  --card: #1e1d19;
+  --sunken: #2a2722;
+  --border: #34312a;
+  --border-strong: #464239;
+  --foreground: #ebe7dc;
+  --muted-foreground: #a39d8f;
+  --primary: #8ea9d6;
+  --primary-hover: #a7bde2;
+  --primary-foreground: #13182b;
+  --primary-soft: #1f2a3c;
+  --ring: #8ea9d6;
+  --shu: #d9573c;
+  --shu-text: #e8826a;
+  --shu-soft: #3a221c;
+  --destructive: #e8826a;
+  --shadow-pop: 0 4px 16px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.3);
+
+  --status-saved: #2e2b26;
+  --status-saved-foreground: #d6d0c4;
+  --status-applied: #1f2b3d;
+  --status-applied-foreground: #a9c1e6;
+  --status-in-process: #2c2338;
+  --status-in-process-foreground: #cdb6e6;
+  --status-interview: #362c14;
+  --status-interview-foreground: #e6c979;
+  --status-offer: #1f3120;
+  --status-offer-foreground: #a6d3a0;
+  --status-rejected: #3a221c;
+  --status-rejected-foreground: #eba897;
+  --flag-stale: #a39d90;
+  --flag-expired: #e8826a;
+
+  --activity-0: #2a2722;
+  --activity-1: #243348;
+  --activity-2: #334e79;
+  --activity-3: #5475aa;
+  --activity-4: #8ea9d6;
+  --chart-1: #8ea9d6;
+  --chart-2: #d7a449;
+  --chart-3: #85b17e;
+  --chart-4: #b395d3;
+  --chart-5: #8e877a;
 }
 
 @layer base {
@@ -138,8 +190,50 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-size: 14px;
+    line-height: 21px;
   }
   html {
     @apply font-sans;
   }
+}
+
+/* Type scale. Sentence case everywhere. */
+@utility t-display {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+@utility t-h1 {
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+@utility t-h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+@utility t-body {
+  font-size: 14px;
+  line-height: 21px;
+}
+@utility t-small {
+  font-size: 13px;
+  line-height: 19px;
+}
+@utility eyebrow {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* Dates, money and key suffixes: Geist Mono with tabular figures. */
+@utility num {
+  font-family: var(--font-geist-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }

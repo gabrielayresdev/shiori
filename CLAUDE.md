@@ -99,6 +99,7 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 - Thin controllers with logic in services. Typed domain errors (`ExtractionFailedError`, `SourceBlockedError`, `InvalidTransitionError`, …) are mapped to HTTP by one exception filter. See the `/extract` error table in PRD §6 for the status codes and `reason` values the frontend relies on.
 - Only add abstractions where there is more than one real implementation (LLM adapters, fetchers). Avoid a repository layer over the ORM, CQRS, event sourcing, DDD aggregates, `IFooService` interfaces, and a generic `LlmService`.
 - TypeScript `strict: true`, ESLint + Prettier.
+- **UI follows the design system** in `docs/design-system.md` (source PDF in `docs/design/`). Use the tokens in `web/app/globals.css` (`bg-sunken`, `text-shu-text`, `bg-status-*`, …) and the `t-*`/`num` utilities, never raw Tailwind palette colors (`amber-500`…). Status is shown with `StatusPill`/`FlagPill`; the `Ribbon` marks only the active nav item and the open row.
 - **Language:** code, DB names and enum values, comments, logs, internal errors, commits and branch names are in **English**. Everything the user sees on the site is in **Portuguese**. The backend returns error *codes* (e.g. `reason: 'blocked'`) and never user-facing text, except `events.note`, which is written in Portuguese. Enum values are translated in label maps in `web/lib/labels.ts`, with no i18n library.
 - Commits follow Conventional Commits (`feat: add linkedin fetcher`).
 

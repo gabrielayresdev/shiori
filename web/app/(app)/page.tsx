@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { ActivityChart } from '@/components/activity-chart';
@@ -16,22 +17,25 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default function ApplicationsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <section className="grid gap-4">
+    <section className="grid gap-6">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold">Candidaturas</h1>
+        <h1 className="t-h1">Candidaturas</h1>
         <Link href="/import" className={buttonVariants()}>
+          <Plus aria-hidden />
           Importar vaga
         </Link>
       </div>
-      {/* Its own boundary: loads in parallel with the list, and a failure here
-          leaves the list alone. */}
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando atividade…</p>}>
-        <ActivitySection />
-      </Suspense>
-      {/* RF11, same reasoning as the chart: its own boundary, in parallel. */}
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando tarefas…</p>}>
-        <TodosSection />
-      </Suspense>
+      <div className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {/* Its own boundary: loads in parallel with the list, and a failure here
+            leaves the list alone. */}
+        <Suspense fallback={<SectionFallback>Carregando atividade…</SectionFallback>}>
+          <ActivitySection />
+        </Suspense>
+        {/* RF11, same reasoning as the chart: its own boundary, in parallel. */}
+        <Suspense fallback={<SectionFallback>Carregando tarefas…</SectionFallback>}>
+          <TodosSection />
+        </Suspense>
+      </div>
       {/* Reads the session cookie and the URL, so it must stream behind a boundary. */}
       <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando…</p>}>
         <ApplicationsList searchParams={searchParams} />
@@ -40,21 +44,31 @@ export default function ApplicationsPage({ searchParams }: { searchParams: Searc
   );
 }
 
+function SectionFallback({ children }: { children: string }) {
+  return (
+    <div className="rounded-xl border bg-card p-4 t-small text-muted-foreground">{children}</div>
+  );
+}
+
 // RF10. Not tied to the table filters: always all of the user's activity.
 async function ActivitySection() {
   const res = await apiFetch('/activity');
   if (!res.ok) {
     console.error(`Loading activity failed (${res.status})`);
-    return <p className="text-sm text-destructive">Não foi possível carregar a atividade.</p>;
+    return <SectionError>Não foi possível carregar a atividade.</SectionError>;
   }
   return <ActivityChart summary={(await res.json()) as ActivitySummary} />;
+}
+
+function SectionError({ children }: { children: string }) {
+  return <div className="rounded-xl border bg-card p-4 t-small text-destructive">{children}</div>;
 }
 
 async function TodosSection() {
   const res = await apiFetch('/todos');
   if (!res.ok) {
     console.error(`Loading todos failed (${res.status})`);
-    return <p className="text-sm text-destructive">{TODOS_LOAD_ERROR}</p>;
+    return <SectionError>{TODOS_LOAD_ERROR}</SectionError>;
   }
   const { todos } = (await res.json()) as { todos: Todo[] };
   return <TodoList initial={todos} />;
@@ -79,7 +93,9 @@ async function ApplicationsList({ searchParams }: { searchParams: SearchParams }
 
   if (applications.length === 0 && !hasFilters(filters)) {
     return (
-      <p className="text-muted-foreground">Nenhuma candidatura ainda. Importe a primeira vaga.</p>
+      <p className="rounded-xl border bg-card p-6 text-center text-muted-foreground">
+        Nenhuma candidatura ainda. Importe a primeira vaga.
+      </p>
     );
   }
 
@@ -87,7 +103,9 @@ async function ApplicationsList({ searchParams }: { searchParams: SearchParams }
     <div className="grid gap-4">
       <ApplicationsFilters filters={filters} />
       {applications.length === 0 ? (
-        <p className="text-muted-foreground">Nenhuma candidatura com estes filtros.</p>
+        <p className="rounded-xl border bg-card p-6 text-center text-muted-foreground">
+          Nenhuma candidatura com estes filtros.
+        </p>
       ) : (
         <ApplicationsTable applications={applications} now={now} />
       )}

@@ -15,6 +15,16 @@ import { type Status, STATUSES } from '@/lib/job-data';
 import { STATUS_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
+// Same hue as each status pill's text.
+const STATUS_DOT_CLASS: Record<Status, string> = {
+  saved: 'text-status-saved-foreground',
+  applied: 'text-status-applied-foreground',
+  in_process: 'text-status-in-process-foreground',
+  interview: 'text-status-interview-foreground',
+  offer: 'text-status-offer-foreground',
+  rejected: 'text-status-rejected-foreground',
+};
+
 // The filters live in the URL; the page reloads the list from the API.
 export function ApplicationsFilters({ filters: current }: { filters: ApplicationFilters }) {
   const router = useRouter();
@@ -39,9 +49,20 @@ export function ApplicationsFilters({ filters: current }: { filters: Application
     apply({ ...filters, status: STATUSES.filter((value) => selected.includes(value)) });
   }
 
+  const noStatus = filters.status.length === 0;
+
   return (
     <div className="grid gap-3" aria-busy={pending}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por status">
+      {/* Several statuses can be on at once (RF05); "Todas" clears them. */}
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar por status">
+        <button
+          type="button"
+          aria-pressed={noStatus}
+          onClick={() => apply({ ...filters, status: [] })}
+          className={chipClass(noStatus)}
+        >
+          Todas
+        </button>
         {STATUSES.map((status) => {
           const active = filters.status.includes(status);
           return (
@@ -50,19 +71,18 @@ export function ApplicationsFilters({ filters: current }: { filters: Application
               type="button"
               aria-pressed={active}
               onClick={() => toggleStatus(status)}
-              className={cn(
-                'rounded-full border px-3 py-1 text-sm transition-colors',
-                active
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
+              className={chipClass(active)}
             >
+              <span
+                aria-hidden
+                className={cn('size-1.5 rounded-full bg-current', STATUS_DOT_CLASS[status])}
+              />
               {STATUS_LABEL[status]}
             </button>
           );
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Label className="font-normal">
           <Checkbox
             checked={filters.deadlineSoon}
@@ -86,8 +106,17 @@ export function ApplicationsFilters({ filters: current }: { filters: Application
             Limpar filtros
           </Button>
         )}
-        {pending && <span className="text-sm text-muted-foreground">Carregando…</span>}
+        {pending && <span className="t-small text-muted-foreground">Carregando…</span>}
       </div>
     </div>
+  );
+}
+
+function chipClass(active: boolean) {
+  return cn(
+    'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 t-small transition-colors',
+    active
+      ? 'border-border-strong bg-card font-medium text-foreground'
+      : 'border-transparent text-muted-foreground hover:bg-sunken hover:text-foreground',
   );
 }

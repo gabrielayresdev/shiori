@@ -38,6 +38,7 @@ export function TodoList({ initial }: { initial: Todo[] }) {
   const toggleSeq = useRef(new Map<number, number>());
 
   const doneCount = todos.filter((todo) => todo.done).length;
+  const openCount = todos.length - doneCount;
 
   async function call(path: string, init: RequestInit): Promise<CallResult> {
     let res: Response;
@@ -145,12 +146,15 @@ export function TodoList({ initial }: { initial: Todo[] }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="h-full">
+      <CardHeader className="flex items-baseline justify-between gap-4">
         <CardTitle>Tarefas</CardTitle>
+        <p className="t-small text-muted-foreground">
+          {openCount === 1 ? '1 aberta' : `${openCount} abertas`}
+        </p>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <form onSubmit={create}>
+        <form onSubmit={create} className="flex gap-2">
           <Input
             ref={inputRef}
             value={title}
@@ -161,6 +165,9 @@ export function TodoList({ initial }: { initial: Todo[] }) {
             disabled={creating}
             autoComplete="off"
           />
+          <Button type="submit" variant="outline" disabled={creating || !title.trim()}>
+            Adicionar
+          </Button>
         </form>
         {todos.length === 0 ? (
           <p className="text-muted-foreground">Nenhuma tarefa.</p>
@@ -176,7 +183,7 @@ export function TodoList({ initial }: { initial: Todo[] }) {
                   />
                   <span
                     className={cn(
-                      'min-w-0 break-words',
+                      'min-w-0 leading-5 break-words',
                       todo.done && 'text-muted-foreground line-through',
                     )}
                   >
@@ -186,7 +193,8 @@ export function TodoList({ initial }: { initial: Todo[] }) {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
+                  size="icon-sm"
+                  className="text-muted-foreground"
                   aria-label="Remover tarefa"
                   onClick={() => remove(todo)}
                 >

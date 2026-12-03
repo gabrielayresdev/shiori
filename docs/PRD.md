@@ -830,6 +830,8 @@ O mapa e as regras ficam em `applications/stale.ts`, que gera tanto o `where` do
 
 ## 10. Frontend
 
+Visual: [design system](design-system.md) (tokens, componentes e mocks das telas em [`design/shiori-design-system.pdf`](design/shiori-design-system.pdf)). Onde o mock diverge do comportamento descrito aqui, vale este PRD.
+
 ### Telas
 
 | Rota | Conteúdo |

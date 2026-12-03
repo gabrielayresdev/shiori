@@ -12,10 +12,11 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ExternalLink } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { Fragment, type MouseEvent, useMemo } from 'react';
 import { ApplicationDetail } from '@/components/application-detail';
-import { Badge } from '@/components/ui/badge';
+import { Ribbon } from '@/components/ribbon';
+import { FlagPill, StatusPill } from '@/components/status-pill';
 import {
   Table,
   TableBody,
@@ -28,13 +29,8 @@ import { cardAnchorId, rowAnchorId, TABLE_MIN_WIDTH } from '@/lib/anchors';
 import { DEADLINE_SOON_DAYS } from '@/lib/applications-filters';
 import { daysUntil, formatDate, formatDateTime, relativeTime, todayInAppTz } from '@/lib/format';
 import { type ApplicationListItem, STATUSES } from '@/lib/job-data';
-import {
-  EXPIRED_LABEL,
-  REMOTE_LABEL,
-  STALE_LABEL,
-  STATUS_BADGE_CLASS,
-  STATUS_LABEL,
-} from '@/lib/labels';
+import { REMOTE_LABEL } from '@/lib/labels';
+import { useCollapse } from '@/lib/use-collapse';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 
@@ -137,11 +133,11 @@ export function ApplicationsTable({ applications, now }: Props) {
 
   return (
     <>
-      <div className="hidden rounded-lg border md:block">
+      <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((group) => (
-              <TableRow key={group.id}>
+              <TableRow key={group.id} className="hover:bg-transparent">
                 {group.headers.map((header) => (
                   <TableHead key={header.id} aria-sort={ariaSort(header.column.getIsSorted())}>
                     {header.isPlaceholder ? null : <FlexRender header={header} />}
@@ -181,22 +177,38 @@ function renderRow(row: AppRow, isTable: boolean, columnCount: number) {
           if (window.getSelection()?.toString()) return;
           row.toggleExpanded();
         }}
-        className="cursor-pointer scroll-mt-20 target:bg-amber-500/10"
+        className={cn(
+          'cursor-pointer scroll-mt-20 target:bg-primary-soft',
+          expanded && 'border-b-0 bg-sunken hover:bg-sunken',
+        )}
       >
-        {row.getAllCells().map((cell) => (
-          <TableCell key={cell.id}>
+        {row.getAllCells().map((cell, index) => (
+          <TableCell key={cell.id} className={cn(index === 0 && 'relative w-10 pr-0')}>
+            {/* The ribbon marks the open row. */}
+            {index === 0 && expanded && <Ribbon className="left-0" />}
             <FlexRender cell={cell} />
           </TableCell>
         ))}
       </TableRow>
-      {expanded && isTable && (
-        <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={columnCount} className="p-4 whitespace-normal">
-            <ApplicationDetail id={row.original.id} />
-          </TableCell>
-        </TableRow>
-      )}
+      {isTable && <DetailRow id={row.original.id} open={expanded} columnCount={columnCount} />}
     </Fragment>
+  );
+}
+
+// The details row slides open and closed; it stays mounted while closing.
+function DetailRow({ id, open, columnCount }: { id: number; open: boolean; columnCount: number }) {
+  const { mounted, outerProps } = useCollapse(open);
+  if (!mounted) return null;
+  return (
+    <TableRow className="bg-sunken hover:bg-sunken">
+      <TableCell colSpan={columnCount} className="h-auto p-0 whitespace-normal">
+        <div {...outerProps}>
+          <div className="px-6 pt-2 pb-6 pl-[3.25rem]">
+            <ApplicationDetail id={id} />
+          </div>
+        </div>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -211,9 +223,9 @@ function ExpandButton({ row }: { row: AppRow }) {
         event.stopPropagation();
         row.toggleExpanded();
       }}
-      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+      className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
     >
-      <ChevronDown className={cn('size-4 transition-transform', expanded && 'rotate-180')} />
+      <ChevronRight className={cn('size-4 transition-transform', expanded && 'rotate-90')} />
     </button>
   );
 }
@@ -233,18 +245,19 @@ function ApplicationCard({
   return (
     <li
       id={cardAnchorId(app.id)}
-      className="grid scroll-mt-20 gap-2 rounded-lg border p-3 target:bg-amber-500/10"
+      className="relative grid scroll-mt-20 gap-2 rounded-xl border bg-card p-3 target:bg-primary-soft"
     >
+      {row.getIsExpanded() && <Ribbon className="left-3" />}
       <div className="flex items-start gap-3">
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate font-medium">{app.title}</span>
-          <span className="truncate text-sm text-muted-foreground">{app.company}</span>
+          <span className="truncate t-small text-muted-foreground">{app.company}</span>
         </div>
         <JobLink url={app.url} />
         <ExpandButton row={row} />
       </div>
       <StatusBadges app={app} />
-      <dl className="grid grid-cols-3 gap-2 text-sm">
+      <dl className="grid grid-cols-3 gap-2 t-small">
         <div>
           <dt className="text-xs text-muted-foreground">Prazo</dt>
           <dd>
@@ -262,12 +275,23 @@ function ApplicationCard({
           </dd>
         </div>
       </dl>
-      {showDetail && (
-        <div className="border-t pt-3">
-          <ApplicationDetail id={app.id} />
-        </div>
-      )}
+      <CardDetail id={app.id} open={showDetail} />
     </li>
+  );
+}
+
+function CardDetail({ id, open }: { id: number; open: boolean }) {
+  const { mounted, outerProps } = useCollapse(open);
+  if (!mounted) return null;
+  return (
+    // Negative margin cancels the card's grid gap while closed.
+    <div {...outerProps} className="-mt-2">
+      <div className="pt-2">
+        <div className="border-t pt-3">
+          <ApplicationDetail id={id} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -280,11 +304,15 @@ function SortHeader<TValue>({
 }) {
   const sorted = column.getIsSorted();
   const Icon = sorted === 'asc' ? ArrowUp : sorted === 'desc' ? ArrowDown : ArrowUpDown;
+  // The sorted column's header turns to full ink.
   return (
     <button
       type="button"
       onClick={column.getToggleSortingHandler()}
-      className="-ml-1 inline-flex items-center gap-1 rounded px-1 hover:text-foreground"
+      className={cn(
+        '-ml-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-foreground',
+        sorted && 'font-medium text-foreground',
+      )}
     >
       {label}
       <Icon className={cn('size-3.5', !sorted && 'text-muted-foreground/60')} aria-hidden />
@@ -300,10 +328,10 @@ function ariaSort(sorted: false | 'asc' | 'desc') {
 
 function StatusBadges({ app }: { app: ApplicationListItem }) {
   return (
-    <div className="flex flex-wrap gap-1">
-      <Badge className={STATUS_BADGE_CLASS[app.status]}>{STATUS_LABEL[app.status]}</Badge>
-      {app.stale && <Badge variant="outline">{STALE_LABEL}</Badge>}
-      {app.expired && <Badge variant="destructive">{EXPIRED_LABEL}</Badge>}
+    <div className="flex flex-wrap items-center gap-1.5">
+      <StatusPill status={app.status} />
+      {app.stale && <FlagPill flag="stale" />}
+      {app.expired && <FlagPill flag="expired" />}
     </div>
   );
 }
@@ -315,12 +343,12 @@ function Deadline({ app, today }: { app: ApplicationListItem; today: string }) {
   const highlight =
     app.status === 'saved' &&
     (days < 0
-      ? 'text-destructive'
+      ? 'text-shu-text'
       : days <= DEADLINE_SOON_DAYS
-        ? 'text-amber-600 dark:text-amber-400'
+        ? 'text-status-interview-foreground'
         : '');
   return (
-    <time dateTime={app.deadline} className={cn(highlight, highlight && 'font-medium')}>
+    <time dateTime={app.deadline} className={cn('num', highlight, highlight && 'font-medium')}>
       {formatDate(app.deadline)}
     </time>
   );
@@ -342,7 +370,7 @@ function JobLink({ url }: { url: string }) {
       rel="noopener noreferrer"
       aria-label="Abrir vaga"
       onClick={(event) => event.stopPropagation()}
-      className="text-muted-foreground hover:text-foreground"
+      className="inline-flex rounded-sm p-1 text-muted-foreground hover:bg-sunken hover:text-foreground"
     >
       <ExternalLink className="size-4" />
     </a>

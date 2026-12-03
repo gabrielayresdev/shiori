@@ -6,10 +6,10 @@ export const metadata: Metadata = { title: 'Entrar · Shiori' };
 
 export default function LoginPage() {
   return (
-    <Card className="w-full max-w-sm">
-      <CardHeader>
+    <Card className="[--card-spacing:--spacing(6)]">
+      <CardHeader className="gap-0.5">
         <CardTitle>Entrar</CardTitle>
-        <CardDescription>Acesse suas candidaturas.</CardDescription>
+        <CardDescription className="t-small">Continue de onde você parou.</CardDescription>
       </CardHeader>
       <CardContent>
         <LoginForm />
