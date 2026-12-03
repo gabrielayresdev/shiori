@@ -2,6 +2,8 @@
 
 Tracker pessoal de candidaturas a vagas. Você cola o link (ou o texto) de uma vaga, uma LLM extrai os dados, você revisa e salva, e depois acompanha o status de cada processo num só lugar.
 
+![Tela de candidaturas do Shiori, com o gráfico de atividade, a lista de tarefas e a tabela de candidaturas (dados fictícios)](docs/images/applications.png)
+
 ## Objetivos
 
 **Do produto:** facilitar o acompanhamento de candidaturas espalhadas por várias plataformas, sem que o próprio projeto roube o tempo de se candidatar. Por isso o princípio é ser **pragmático e mínimo**, porém arquitetado para receber novos módulos sem muito retrabalho: um novo provider de LLM é só mais um adapter, e uma nova fonte de vagas é só mais um fetcher.
