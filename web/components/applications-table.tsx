@@ -53,6 +53,10 @@ type AppRow = Row<Features, ApplicationListItem>;
 
 const helper = createColumnHelper<Features, ApplicationListItem>();
 
+// Long company names and titles wrap (even a single long word) instead of
+// widening the table, so the job link stays in view without scrolling sideways.
+const WRAPPING_COLUMNS = new Set(['company', 'title']);
+
 const textCollator = new Intl.Collator('pt-BR', { sensitivity: 'base' });
 
 const compareText = (a: AppRow, b: AppRow, id: string) =>
@@ -183,7 +187,13 @@ function renderRow(row: AppRow, isTable: boolean, columnCount: number) {
         )}
       >
         {row.getAllCells().map((cell, index) => (
-          <TableCell key={cell.id} className={cn(index === 0 && 'relative w-10 pr-0')}>
+          <TableCell
+            key={cell.id}
+            className={cn(
+              index === 0 && 'relative w-10 pr-0',
+              WRAPPING_COLUMNS.has(cell.column.id) && 'min-w-32 py-2 whitespace-normal wrap-anywhere',
+            )}
+          >
             {/* The ribbon marks the open row. */}
             {index === 0 && expanded && <Ribbon className="left-0" />}
             <FlexRender cell={cell} />
