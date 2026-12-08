@@ -56,6 +56,7 @@
 - Contatos de recrutadores por candidatura, extraídos pela LLM quando a vaga traz e editáveis depois
 - Avaliação do currículo contra uma vaga salva, via LLM, a partir de um PDF enviado
 - Experimentos de candidatura (testes A/B de abordagens, como currículo manual contra gerado por IA), com o funil por variante
+- Exclusão de uma candidatura
 
 ### Fora
 
@@ -187,6 +188,12 @@
 - Os resultados (`/experiments/:id`) mostram, por variante, as vagas que chegaram à etapa (ou enviadas, sem etapa) e o funil a partir dela: quantas tiveram resposta, até onde chegaram (em processo, entrevista, oferta, cumulativo pela etapa mais alta já atingida no histórico) e a situação atual (aguardando, sem resposta/parada, avançou e segue ativa, oferta, rejeitada sem avançar, rejeitada depois de avançar). Cada célula traz o número e a taxa ("3/42 · 7%").
 - Com menos de 10 respostas no total, um aviso diz que as diferenças podem ser acaso. Uma nota fixa lembra do viés de escolher a variante pela vaga.
 - Encerrar tira o experimento dos selects de status, mas os resultados continuam sendo atualizados. Excluir remove o experimento e as atribuições, nunca as vagas.
+
+### RF15 — Excluir candidatura
+- Na linha expandida, "Excluir candidatura" remove a vaga em qualquer status, depois de uma confirmação inline. Não há desfazer.
+- A exclusão é definitiva (sem lixeira): leva junto o histórico, os contatos, as avaliações de currículo e as atribuições de experimentos. Os eventos dela somem do gráfico de atividade e dos resultados dos experimentos.
+- Depois de excluída, a mesma vaga pode ser importada de novo (o dedup não a encontra mais).
+- A lista e o gráfico são recarregados do servidor (`router.refresh()`).
 
 ---
 
@@ -443,6 +450,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`group by`) sobre `events` das candidaturas do usuário |
 | `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }] }`: as mudanças de status do dia, da mais recente à mais antiga. `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
 | `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null` e `experiments` (os ativos mais os encerrados em que a vaga está, cada um com `variants` e o `variantId` atribuído ou `null`). Carregado ao expandir a linha |
+| `DELETE` | `/applications/:id` | `204` (RF15); leva eventos e atribuições (`on delete cascade`; contatos e avaliações, do RF12/RF13, precisam ter a FK com `on delete cascade`) |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
 | `POST` | `/applications/:id/transitions` | `{ to, note?, assignments? }` (nota até 10000 caracteres; `assignments: [{ experimentId, variantId }]`, até 20) → `201 { event }`, via `transition()`, que grava as atribuições na mesma transação |
 | `POST` | `/applications/:id/contacts` | `{ name?, role?, email?, linkedinUrl?, notes? }` → `201 { contact }` |
@@ -466,7 +474,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
 
-Erros de `GET /applications/:id` e `POST /applications/:id/transitions`: `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_transition' }` (fora do `TRANSITIONS`, status mudou no meio ou decisão manual protegida).
+Erros de `GET /applications/:id`, `DELETE /applications/:id` e `POST /applications/:id/transitions` (o `422` só nas transições): `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_transition' }` (fora do `TRANSITIONS`, status mudou no meio ou decisão manual protegida).
 
 `contacts` e `resume_reviews` não têm `user_id`: as rotas por id (`/contacts/:id`, `/resume-reviews/:id`) filtram pela candidatura dona (`application.user_id` = usuário da sessão), e o que é de outro usuário dá 404 como se não existisse. `todos` filtra pelo próprio `user_id`.
 
@@ -853,6 +861,7 @@ Visual: [design system](design-system.md) (tokens, componentes e mocks das telas
   - Direita: timeline vertical do histórico.
   - **Contatos** (nos detalhes): cada um com nome, cargo, email (`mailto:`) e LinkedIn (nova aba, `rel="noopener noreferrer"`). Editar e remover ficam inline, e "Adicionar contato" abre o mesmo mini-formulário.
   - **Experimentos** (nos detalhes): um select de variante por experimento, que salva ao mudar. No formulário de status, os experimentos ativos da etapa escolhida ganham um select opcional.
+  - **Excluir candidatura** (no fim dos detalhes): confirmação inline e `router.refresh()`; um 404 conta como já excluída.
   - **Avaliação de currículo** (nos detalhes): área de drop (só `.pdf`, ≤ 1.000.000 bytes, checado também no client) + "Avaliar". Ao lado, o card da última avaliação, que abre um `Dialog` do shadcn com as seções (veredito e nota no topo, tabela de requisitos, red flags, keywords, pontos fortes, reescritas "antes → depois", perguntas) e o texto do currículo recolhível no fim. O modal busca `GET /resume-reviews/:id` ao abrir.
 - Detalhes e eventos são carregados **só ao expandir** a linha (`GET /applications/:id`), no layout visível. Várias linhas podem ficar abertas.
 - Depois de mudar o status, a lista é recarregada do servidor (`router.refresh()`): a linha pode mudar de grupo ou sair do filtro ativo.
