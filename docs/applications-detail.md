@@ -33,7 +33,7 @@
 | D6 | Erros | `404 { reason: 'application_not_found' }` (inexistente ou de outro usuário), `422 { reason: 'invalid_transition' }`, `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido) | Mesmo padrão de códigos; não colide com o `not_found` do `/extract` |
 | D7 | `applied_at` | Hoje em `America/Sao_Paulo` (`todayInAppTz`) ao entrar em `applied` | `applied` só é alcançável a partir de `saved`, então é gravado uma vez |
 | D8 | Proteção de decisão manual | Um ator não-`user` saindo de `rejected`/`offer` recebe `invalid_transition` se o último evento que levou ao status atual tem `actor_type = 'user'` | Regra do PRD §9; no MVP só há o ator `user`, mas a regra fica pronta |
-| D9 | Nota | Opcional, até 2000 caracteres, `sanitizeText` + trim; vazia vira `null` | Mesmo padrão do `CreateApplicationSchema` |
+| D9 | Nota | Opcional, até 10000 caracteres, `sanitizeText` + trim; vazia vira `null` | Mesmo padrão do `CreateApplicationSchema` |
 | D10 | Ator na timeline | `actor_type = 'user'` aparece como "Você" (a candidatura é sempre do próprio usuário); os outros mostram o `actor_name`. Ícone de pessoa ou de robô | PRD §10 |
 | D11 | `TRANSITIONS` | Em `api/src/applications/application.constants.ts`, espelhado em `web/lib/job-data.ts` só para montar o select | Mesmo esquema do `STATUSES`; quem decide é o servidor |
 | D12 | `interview → interview` | No select aparece como "Nova entrevista" | Deixa claro que repetir o status é intencional |
@@ -167,7 +167,7 @@ O desempate por `id` cobre eventos gravados no mesmo milissegundo.
 
 ### 6.5 Controller e schemas
 
-- `applications.schema.ts`: `ApplicationIdSchema` (para o `@Param('id')`) e `TransitionSchema { to: z.enum(STATUSES), note: text(0, 2000).optional() → null se vazia }`.
+- `applications.schema.ts`: `ApplicationIdSchema` (para o `@Param('id')`) e `TransitionSchema { to: z.enum(STATUSES), note: text(0, 10000).optional() → null se vazia }`.
 - `applications.controller.ts`: `@Get(':id')` e `@Post(':id/transitions')`, finos, com `ZodValidationPipe` no `@Param('id')` e no `@Body`. O `POST` devolve `{ event }` (status 201, o padrão do Nest para `@Post`).
 
 ---
@@ -176,7 +176,7 @@ O desempate por `id` cobre eventos gravados no mesmo milissegundo.
 
 ### 7.1 Tipos e labels
 
-- `web/lib/job-data.ts`: `TRANSITIONS` espelhado (comentário "Mirrors …, change both"), `ApplicationDetail`, `TimelineEvent`, `ActorType`, `MAX_TRANSITION_NOTE = 2000`.
+- `web/lib/job-data.ts`: `TRANSITIONS` espelhado (comentário "Mirrors …, change both"), `ApplicationDetail`, `TimelineEvent`, `ActorType`, `MAX_TRANSITION_NOTE = 10000`.
 - `web/lib/labels.ts`:
   - `TRANSITION_OPTION_LABEL(from, to)`: `STATUS_LABEL[to]`, ou "Nova entrevista" para `interview → interview` (D12);
   - `TRANSITION_ERROR_LABEL` + `transitionErrorMessage()`, com o mesmo formato do `extractErrorMessage`: `invalid_transition` ("Essa mudança não é permitida a partir do status atual. Os dados foram atualizados."), `application_not_found`, `invalid_body`, `UPSTREAM_UNAVAILABLE`, `PAYLOAD_TOO_LARGE`;
@@ -203,7 +203,7 @@ O desempate por `id` cobre eventos gravados no mesmo milissegundo.
 
 ### 7.4 `components/status-change-form.tsx`
 
-- `react-hook-form` + Zod: `{ to: z.enum(STATUSES), note: z.string().trim().max(2000, '…') }`. O select usa o `Select` do shadcn já usado no `job-form.tsx`, com as opções de `TRANSITIONS[current]`; não há valor inicial, e "Salvar" fica desabilitado até escolher.
+- `react-hook-form` + Zod: `{ to: z.enum(STATUSES), note: z.string().trim().max(10000, '…') }`. O select usa o `Select` do shadcn já usado no `job-form.tsx`, com as opções de `TRANSITIONS[current]`; não há valor inicial, e "Salvar" fica desabilitado até escolher.
 - Envio: `fetch('/api/applications/:id/transitions', { method: 'POST', … })`; botão desabilitado enquanto envia. No sucesso: limpa o form, chama `onChanged()` (refetch do detalhe) e `router.refresh()` (D2). No erro: `transitionErrorMessage()`; no `invalid_transition`, também chama `onChanged()`, para a tela mostrar o status atual.
 
 ### 7.5 `components/timeline.tsx`

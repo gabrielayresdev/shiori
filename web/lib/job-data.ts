@@ -101,7 +101,7 @@ export type ApplicationDetail = {
 };
 
 // Max length of a transition note (same as the API).
-export const MAX_TRANSITION_NOTE = 2000;
+export const MAX_TRANSITION_NOTE = 10_000;
 
 // Status change form (RF07).
 export const TransitionFormSchema = z.object({
@@ -109,7 +109,10 @@ export const TransitionFormSchema = z.object({
   note: z
     .string()
     .trim()
-    .max(MAX_TRANSITION_NOTE, `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE} caracteres.`),
+    .max(
+      MAX_TRANSITION_NOTE,
+      `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE.toLocaleString('pt-BR')} caracteres.`,
+    ),
 });
 
 export type TransitionForm = z.infer<typeof TransitionFormSchema>;

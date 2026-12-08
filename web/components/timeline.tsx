@@ -48,7 +48,11 @@ export function Timeline({ events, now }: { events: TimelineEvent[]; now: number
             >
               {relativeTime(new Date(event.createdAt).getTime(), now)}
             </time>
-            {event.note && <p className="mt-1 t-small whitespace-pre-wrap">{event.note}</p>}
+            {event.note && (
+              <p className="mt-1 max-h-48 overflow-y-auto t-small whitespace-pre-wrap">
+                {event.note}
+              </p>
+            )}
           </li>
         );
       })}
