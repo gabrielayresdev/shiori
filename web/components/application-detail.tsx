@@ -4,6 +4,7 @@ import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApplicationExperiments } from '@/components/application-experiments';
+import { DeleteApplication } from '@/components/delete-application';
 import { StatusChangeForm } from '@/components/status-change-form';
 import { Timeline } from '@/components/timeline';
 import { Badge } from '@/components/ui/badge';
@@ -126,6 +127,7 @@ export function ApplicationDetail({ id }: { id: number }) {
           experiments={experiments}
           onChanged={reload}
         />
+        <DeleteApplication applicationId={app.id} />
       </div>
       <section aria-label="Histórico" className="grid content-start gap-2">
         <h3 className="font-medium">Histórico</h3>
