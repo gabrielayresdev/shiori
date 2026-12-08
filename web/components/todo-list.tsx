@@ -17,9 +17,10 @@ type CallResult =
   // 401: already on the way to /login.
   | { ok: false; redirected: true };
 
-// RF11. Local state only: nothing here calls router.refresh(), since todos
-// don't affect the table or the chart. Toggle, remove and clear are
-// optimistic and roll back on error; create waits for the real id.
+// RF11. Local state; only a toggle calls router.refresh(), because a done todo
+// counts in the activity chart (RF16). Removing a done todo hides it on the
+// server, so its activity stays and the chart needs no refresh. Toggle, remove
+// and clear are optimistic and roll back on error; create waits for the real id.
 export function TodoList({ initial }: { initial: Todo[] }) {
   const router = useRouter();
   const [todos, setTodos] = useState(initial);
@@ -106,7 +107,12 @@ export function TodoList({ initial }: { initial: Todo[] }) {
       body: JSON.stringify({ done }),
     });
     setPendingToggles((count) => count - 1);
-    if (result.ok || 'redirected' in result) return;
+    if (result.ok) {
+      // Only the latest click on this todo refreshes the chart.
+      if (toggleSeq.current.get(todo.id) === seq) router.refresh();
+      return;
+    }
+    if ('redirected' in result) return;
     if (result.reason === 'todo_not_found') {
       setError(result.message);
       setTodos((current) => current.filter((item) => item.id !== todo.id));

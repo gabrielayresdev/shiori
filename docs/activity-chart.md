@@ -1,5 +1,7 @@
 # Gráfico de atividade: plano de implementação (RF10)
 
+> **RF16 mudou parte disto:** tarefas concluídas (`todos.done_at`) também contam (D1), os rótulos dizem "atividades" em vez de "atualizações" (D7, D9, D11, D12) e a lista do dia mostra as tarefas junto. Ver RF16 no PRD.
+
 > Plano do gráfico de atividade no estilo do GitHub, no topo da `/`.
 > Complementa o [PRD](PRD.md) (§3, §6, §10). Onde este documento diverge do PRD, a divergência foi decidida na discussão de 30/11/2026 e está listada em [Mudanças no PRD](#11-mudanças-no-prd-e-no-claudemd). Principais mudanças: salvar uma vaga não conta como atividade (D1); clicar num dia mostra os eventos dele (D8, D9); o hover mostra um tooltip com a contagem (D7).
 

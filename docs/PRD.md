@@ -57,6 +57,7 @@
 - Avaliação do currículo contra uma vaga salva, via LLM, a partir de um PDF enviado
 - Experimentos de candidatura (testes A/B de abordagens, como currículo manual contra gerado por IA), com o funil por variante
 - Exclusão de uma candidatura
+- Tarefas concluídas contando no gráfico de atividade
 
 ### Fora
 
@@ -132,7 +133,7 @@
 
 ### RF10 — Gráfico de atividade
 - No topo da `/`, acima da tabela, um gráfico no estilo do de contribuições do GitHub: um quadrado por dia, colunas por semana (domingo a sábado), cobrindo as últimas 52 semanas até hoje.
-- **Atividade** de um dia = número de mudanças de status feitas nele, somando todas as candidaturas do usuário. Salvar uma vaga (o evento inicial) não conta.
+- **Atividade** de um dia = número de mudanças de status feitas nele, somando todas as candidaturas do usuário, mais as tarefas concluídas nele (RF16). Salvar uma vaga (o evento inicial) não conta.
 - Quanto mais eventos, mais forte o verde. São 5 níveis com faixas fixas:
 
 | Eventos no dia | Nível |
@@ -143,9 +144,9 @@
 | 4–6 | 3 |
 | 7+ | 4 |
 
-- Hover num quadrado mostra um tooltip com a data e a contagem ("3 atualizações em 12 de nov.").
+- Hover num quadrado mostra um tooltip com a data e a contagem ("3 atividades em 12 de nov.").
 - Clicar num quadrado (ou tocar, no mobile) mostra abaixo do gráfico as mudanças daquele dia: hora, vaga (com link para a linha na tabela) e "De → Para". Clicar de novo no mesmo dia, ou num dia vazio, fecha a lista.
-- Acima do gráfico, o total do período ("42 atualizações no último ano").
+- Acima do gráfico, o total do período ("42 atividades no último ano").
 - O dia é a data em `America/Sao_Paulo`, como no RF08.
 - No mobile, o gráfico rola na horizontal e abre mostrando as semanas mais recentes.
 
@@ -155,7 +156,7 @@
 - Um input "Nova tarefa" adiciona com Enter. Um checkbox marca e desmarca. Um botão remove a tarefa.
 - As pendentes vêm primeiro, na ordem em que foram criadas. As feitas vão para o fim, riscadas. "Limpar concluídas" esconde todas as feitas de uma vez, depois de uma confirmação, e só aparece quando há alguma feita. Elas não são apagadas: ficam no banco, só deixam de aparecer na lista.
 - A lista tem altura máxima e rola por dentro do card, sem empurrar a tabela para baixo.
-- Marcar uma tarefa não conta no gráfico de atividade.
+- Marcar uma tarefa conta no gráfico de atividade (RF16).
 
 ### RF12 — Contatos de recrutadores
 - Uma candidatura tem zero ou mais contatos: nome, cargo (ex.: "Tech Recruiter", "Gestor"), email, LinkedIn e uma nota livre. Cada contato precisa de pelo menos nome, email ou LinkedIn.
@@ -194,6 +195,15 @@
 - A exclusão é definitiva (sem lixeira): leva junto o histórico, os contatos, as avaliações de currículo e as atribuições de experimentos. Os eventos dela somem do gráfico de atividade e dos resultados dos experimentos.
 - Depois de excluída, a mesma vaga pode ser importada de novo (o dedup não a encontra mais).
 - A lista e o gráfico são recarregados do servidor (`router.refresh()`).
+
+### RF16 — Tarefas concluídas no gráfico de atividade
+- Marcar uma tarefa como feita conta como uma atividade no dia em que foi marcada (`done_at`, data em `America/Sao_Paulo`), somada às mudanças de status do RF10.
+- Desmarcar tira a atividade. Marcar de novo conta no dia da nova marcação.
+- "Limpar concluídas" não tira as atividades (as tarefas só ficam escondidas). Remover uma tarefa feita também só a esconde, para que arrumar a lista não apague atividade. Remover uma pendente continua apagando.
+- As tarefas concluídas antes deste RF não têm `done_at` e não contam.
+- A lista do dia mostra as tarefas junto das mudanças de status, por hora: hora, título e "Tarefa concluída".
+- Os rótulos do gráfico passam a dizer "atividades" ("3 atividades em 12 de nov.").
+- Marcar ou desmarcar uma tarefa recarrega o gráfico (`router.refresh()`).
 
 ---
 
@@ -356,7 +366,8 @@ create table todos (
   title       text not null,           -- 1–200 caracteres
   done        boolean not null default false,
   created_at  timestamptz not null default now(),
-  hidden_at   timestamptz              -- "Limpar concluídas": não aparece mais na lista
+  hidden_at   timestamptz,             -- "Limpar concluídas": não aparece mais na lista
+  done_at     timestamptz              -- RF16: quando foi marcada (null se pendente); conta no gráfico
 );
 
 create index on todos (user_id);
@@ -447,8 +458,8 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial. Aceita `contacts: [{ name, role, email, linkedinUrl, notes }]`, salvos na mesma transação |
 | `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
-| `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`group by`) sobre `events` das candidaturas do usuário |
-| `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }] }`: as mudanças de status do dia, da mais recente à mais antiga. `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
+| `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) mais tarefas concluídas (`done_at`, RF16) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`union all` + `group by`) sobre `events` das candidaturas do usuário e `todos` (as escondidas também) |
+| `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }], todos: [{ id, title, doneAt }] }`: as mudanças de status e as tarefas concluídas (RF16) do dia, cada lista da mais recente à mais antiga (o front mistura por hora). `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
 | `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null` e `experiments` (os ativos mais os encerrados em que a vaga está, cada um com `variants` e o `variantId` atribuído ou `null`). Carregado ao expandir a linha |
 | `DELETE` | `/applications/:id` | `204` (RF15); leva eventos e atribuições (`on delete cascade`; contatos e avaliações, do RF12/RF13, precisam ter a FK com `on delete cascade`) |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
@@ -461,7 +472,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `GET` | `/todos` | `{ todos: [{ id, title, done, createdAt }] }`: só as não escondidas; pendentes, depois as feitas, cada grupo por `created_at` |
 | `POST` | `/todos` | `{ title }` → `201 { todo }` |
 | `PATCH` | `/todos/:id` | `{ done }` → `{ todo }` |
-| `DELETE` | `/todos/:id` | `204` |
+| `DELETE` | `/todos/:id` | `204`. Uma tarefa feita é escondida (`hidden_at`), não apagada (RF16) |
 | `POST` | `/todos/hide-done` | Esconde as feitas (preenche `hidden_at`, não apaga) → `204` |
 | `GET` | `/experiments` | `{ experiments: [{ id, name, hypothesis, stage, status, createdAt, variants: [{ id, name, description, count }] }] }`, ativos primeiro e os mais recentes primeiro |
 | `POST` | `/experiments` | `{ name, hypothesis?, stage, variants: [{ name, description? }] }` (2–6 variantes, nomes únicos) → `201 { experiment }` |
@@ -881,7 +892,7 @@ Visual: [design system](design-system.md) (tokens, componentes e mocks das telas
 ### Lista de tarefas
 
 - Componente client carregado com `GET /todos` no Server Component da `/`, em paralelo com o gráfico e a lista.
-- As mudanças chamam o BFF e atualizam só a lista local, sem `router.refresh()`, porque não afetam a tabela nem o gráfico. Criar espera a resposta do servidor (precisa do `id`); marcar, remover e limpar são otimistas, com rollback em erro. Detalhes em [`todos.md`](todos.md).
+- As mudanças chamam o BFF e atualizam a lista local. Só marcar e desmarcar chamam `router.refresh()`, porque mudam o gráfico (RF16). Criar espera a resposta do servidor (precisa do `id`); marcar, remover e limpar são otimistas, com rollback em erro. Detalhes em [`todos.md`](todos.md).
 
 ### Timeline
 
