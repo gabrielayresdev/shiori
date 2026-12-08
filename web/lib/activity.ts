@@ -1,4 +1,5 @@
-// RF10: the activity chart. Activity is status changes per local day.
+// RF10: the activity chart. Activity is status changes plus todos marked done
+// (RF16) per local day.
 import { APP_TIME_ZONE } from '@/lib/format';
 import type { Status } from '@/lib/job-data';
 
@@ -18,6 +19,21 @@ export type ActivityDayEvent = {
   toStatus: Status;
   application: { id: number; company: string; title: string };
 };
+
+// An item of GET /api/activity/:date `todos` (RF16), newest first.
+export type ActivityDayTodo = { id: number; title: string; doneAt: string };
+
+// The day list mixes both, newest first.
+export type ActivityItem =
+  | { kind: 'event'; at: string; event: ActivityDayEvent }
+  | { kind: 'todo'; at: string; todo: ActivityDayTodo };
+
+export function mergeDay(events: ActivityDayEvent[], todos: ActivityDayTodo[]): ActivityItem[] {
+  return [
+    ...events.map((event) => ({ kind: 'event' as const, at: event.createdAt, event })),
+    ...todos.map((todo) => ({ kind: 'todo' as const, at: todo.doneAt, todo })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
 
 export type ActivityDay = { date: string; count: number };
 
@@ -98,13 +114,13 @@ export const formatDay = (date: string) => dayFormat.format(utc(date));
 // "14:05" in APP_TIME_ZONE.
 export const formatTime = (iso: string) => timeFormat.format(new Date(iso));
 
-// "1 atualização" / "3 atualizações".
-export const updatesLabel = (n: number) => `${n} ${n === 1 ? 'atualização' : 'atualizações'}`;
+// "1 atividade" / "3 atividades".
+export const activitiesLabel = (n: number) => `${n} ${n === 1 ? 'atividade' : 'atividades'}`;
 
 // Tooltip and aria-label of a day.
 export function dayTooltip(day: ActivityDay): string {
   const date = formatDay(day.date);
   return day.count === 0
-    ? `Nenhuma atualização em ${date}`
-    : `${updatesLabel(day.count)} em ${date}`;
+    ? `Nenhuma atividade em ${date}`
+    : `${activitiesLabel(day.count)} em ${date}`;
 }

@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "todos" ADD COLUMN     "done_at" TIMESTAMPTZ;

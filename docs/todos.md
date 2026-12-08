@@ -1,5 +1,7 @@
 # Lista de tarefas: plano de implementação (RF11)
 
+> **RF16 mudou parte disto:** marcar uma tarefa conta no gráfico de atividade, então marcar e desmarcar chamam `router.refresh()` (D12), e remover uma tarefa feita só a esconde. Ver RF16 no PRD.
+
 > Plano da lista de tarefas global na `/`, entre o gráfico de atividade e a tabela.
 > Complementa o [PRD](PRD.md) (§3, §5, §6, §10). Onde este documento diverge do PRD, a divergência foi decidida na discussão de 30/11/2026 e está listada em [Mudanças no PRD](#11-mudanças-no-prd-e-no-claudemd). Principais mudanças: "Limpar concluídas" pede confirmação (D6) e esconde as feitas em vez de apagá-las (D5, revisto em 01/12/2026); o card tem altura máxima com rolagem (D10).
 
