@@ -1,9 +1,10 @@
 'use client';
 
-import { ChevronRight, ExternalLink } from 'lucide-react';
+import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApplicationExperiments } from '@/components/application-experiments';
+import { DeleteApplication } from '@/components/delete-application';
 import { StatusChangeForm } from '@/components/status-change-form';
 import { Timeline } from '@/components/timeline';
 import { Badge } from '@/components/ui/badge';
@@ -126,6 +127,7 @@ export function ApplicationDetail({ id }: { id: number }) {
           experiments={experiments}
           onChanged={reload}
         />
+        <DeleteApplication applicationId={app.id} />
       </div>
       <section aria-label="Histórico" className="grid content-start gap-2">
         <h3 className="font-medium">Histórico</h3>
@@ -205,22 +207,25 @@ function JobDescription({ id, text }: { id: number; text: string }) {
   const panelId = `job-description-${id}`;
   return (
     <div className="rounded-md border bg-card">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={mounted ? panelId : undefined}
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-1.5 rounded-md px-3 py-2 text-left t-small font-medium hover:bg-sunken/60"
-      >
-        <ChevronRight
-          aria-hidden
-          className={cn(
-            'size-4 text-muted-foreground transition-transform motion-reduce:transition-none',
-            open && 'rotate-90',
-          )}
-        />
-        Descrição da vaga
-      </button>
+      <div className="flex items-center gap-1 pr-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={mounted ? panelId : undefined}
+          onClick={() => setOpen((value) => !value)}
+          className="flex flex-1 items-center gap-1.5 rounded-md px-3 py-2 text-left t-small font-medium hover:bg-sunken/60"
+        >
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'size-4 text-muted-foreground transition-transform motion-reduce:transition-none',
+              open && 'rotate-90',
+            )}
+          />
+          Descrição da vaga
+        </button>
+        <CopyButton text={text} />
+      </div>
       {mounted && (
         <div id={panelId} {...outerProps}>
           <p className="max-h-96 overflow-y-auto border-t px-3 py-2 text-sm whitespace-pre-wrap">
@@ -229,5 +234,49 @@ function JobDescription({ id, text }: { id: number; text: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+// Copies the job's raw text; the icon turns into a check for a moment.
+function CopyButton({ text }: { text: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function copy() {
+    let next: 'copied' | 'failed' = 'copied';
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      next = 'failed';
+    }
+    setState(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState('idle'), 2000);
+  }
+
+  const label =
+    state === 'copied'
+      ? 'Texto copiado'
+      : state === 'failed'
+        ? 'Não foi possível copiar'
+        : 'Copiar texto da vaga';
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        onClick={copy}
+        aria-label={label}
+        title={label}
+        className={cn(state === 'failed' && 'text-destructive')}
+      >
+        {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
+      </Button>
+      <span role="status" className="sr-only">
+        {state === 'idle' ? '' : label}
+      </span>
+    </>
   );
 }

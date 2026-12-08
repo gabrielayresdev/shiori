@@ -11,7 +11,7 @@ import {
   buildWeeks,
   dayTooltip,
   monthLabels,
-  updatesLabel,
+  activitiesLabel,
 } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 
@@ -87,7 +87,7 @@ export function ActivityChart({ summary }: { summary: ActivitySummary }) {
     <Card className="h-full">
       <CardHeader className="flex items-baseline justify-between gap-4">
         <CardTitle>Atividade</CardTitle>
-        <p className="t-small text-muted-foreground">{updatesLabel(total)} no último ano</p>
+        <p className="t-small text-muted-foreground">{activitiesLabel(total)} no último ano</p>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div ref={wrapperRef} className="relative grid gap-2">

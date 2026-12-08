@@ -148,13 +148,15 @@ model Event {
 }
 
 model Todo {
-  id        Int      @id @default(autoincrement())
-  userId    String   @map("user_id")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        Int       @id @default(autoincrement())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   // 1–200 characters, validated by Zod (todos/todos.schema.ts).
   title     String
-  done      Boolean  @default(false)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  done      Boolean   @default(false)
+  // RF16: when it was marked done (null while pending); counts in the activity chart.
+  doneAt    DateTime? @map("done_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
   // Set by "Limpar concluídas": the todo is kept but no longer listed.
   hiddenAt  DateTime? @map("hidden_at") @db.Timestamptz
 

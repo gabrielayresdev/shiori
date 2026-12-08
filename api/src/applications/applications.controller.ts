@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import {
@@ -38,6 +38,15 @@ export class ApplicationsController {
     @Param('id', new ZodValidationPipe(ApplicationIdSchema)) id: number,
   ) {
     return this.applications.findOne(session.user.id, id);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(
+    @Session() session: UserSession,
+    @Param('id', new ZodValidationPipe(ApplicationIdSchema)) id: number,
+  ) {
+    await this.applications.remove(session.user.id, id);
   }
 
   @Post(':id/transitions')

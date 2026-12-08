@@ -18,7 +18,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
     <div className="flex min-h-full flex-1 flex-col">
       <SessionRefresher />
       <header className="border-b">
-        <div className="mx-auto flex h-14 max-w-6xl items-stretch gap-6 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-stretch gap-6 px-4 sm:px-6">
           <Link href="/" className="flex items-center text-[15px] text-primary">
             <Wordmark />
           </Link>
@@ -29,7 +29,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">{children}</main>
     </div>
   );
 }

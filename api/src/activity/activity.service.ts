@@ -18,9 +18,10 @@ type DayRow = {
   title: string;
 };
 
-// RF10. Activity is status changes only: the initial event of a saved
-// application (no from status) does not count. Days are local dates in
-// APP_TIME_ZONE, computed in SQL so the summary and the day list agree.
+// RF10. Activity is status changes, plus todos marked done (RF16, by done_at;
+// hidden ones still count). The initial event of a saved application (no from
+// status) does not count. Days are local dates in APP_TIME_ZONE, computed in
+// SQL so the summary and the day list agree.
 @Injectable()
 export class ActivityService {
   constructor(private readonly prisma: PrismaClient) {}
@@ -35,6 +36,10 @@ export class ActivityService {
         select (e.created_at at time zone ${APP_TIME_ZONE})::date as d
         from events e join applications a on a.id = e.application_id
         where a.user_id = ${userId} and e.from_status is not null
+        union all
+        select (t.done_at at time zone ${APP_TIME_ZONE})::date
+        from todos t
+        where t.user_id = ${userId} and t.done_at is not null
       ) x
       where d between ${from}::date and ${to}::date
       group by d
@@ -43,6 +48,12 @@ export class ActivityService {
   }
 
   async day(userId: string, date: string) {
+    const todos = this.prisma.$queryRaw<{ id: number; title: string; doneAt: Date }[]>`
+      select t.id, t.title, t.done_at as "doneAt"
+      from todos t
+      where t.user_id = ${userId} and t.done_at is not null
+        and (t.done_at at time zone ${APP_TIME_ZONE})::date = ${date}::date
+      order by t.done_at desc, t.id desc`;
     const rows = await this.prisma.$queryRaw<DayRow[]>`
       select e.id, e.created_at as "createdAt", e.from_status as "fromStatus",
              e.to_status as "toStatus", a.id as "applicationId", a.company, a.title
@@ -55,6 +66,7 @@ export class ActivityService {
         ...event,
         application: { id: applicationId, company, title },
       })),
+      todos: await todos,
     };
   }
 }

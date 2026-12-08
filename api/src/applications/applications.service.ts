@@ -151,6 +151,13 @@ export class ApplicationsService {
     };
   }
 
+  // RF15: deletes for good. Events and experiment assignments go with it
+  // (on delete cascade); scoped to the owner, so another user's id is a 404.
+  async remove(userId: string, id: number) {
+    const { count } = await this.prisma.application.deleteMany({ where: { id, userId } });
+    if (count === 0) throw new ApplicationNotFoundError(`application ${id} not found`);
+  }
+
   // The only way to change an application's status (PRD §9). Validates against
   // TRANSITIONS, protects the user's rejected/offer from automations, and
   // writes status, last_event_at, applied_at and the event in one transaction.

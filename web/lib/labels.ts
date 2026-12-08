@@ -90,6 +90,12 @@ export function transitionErrorMessage(body: { reason?: string; code?: string })
   return (key && TRANSITION_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
 }
 
+// RF15: same reasons as a transition, but a delete-specific fallback.
+export function deleteErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && TRANSITION_ERROR_LABEL[key]) || 'Não foi possível excluir. Tente de novo.';
+}
+
 export const ACTIVITY_DAY_ERROR = 'Não foi possível carregar as atualizações do dia.';
 
 export const STALE_LABEL = 'Sem resposta';
