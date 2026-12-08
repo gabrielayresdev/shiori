@@ -55,7 +55,7 @@ export const ApplicationIdSchema = RouteIdSchema;
 export const TransitionSchema = z.object({
   to: z.enum(STATUSES),
   // Portuguese, shown in the timeline.
-  note: text(0, 2000)
+  note: text(0, 10_000)
     .optional()
     .transform((value) => value || undefined),
   // RF14: variants chosen in the same change, written in its transaction.

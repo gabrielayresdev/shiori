@@ -444,7 +444,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }] }`: as mudanças de status do dia, da mais recente à mais antiga. `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
 | `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null` e `experiments` (os ativos mais os encerrados em que a vaga está, cada um com `variants` e o `variantId` atribuído ou `null`). Carregado ao expandir a linha |
 | `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
-| `POST` | `/applications/:id/transitions` | `{ to, note?, assignments? }` (nota até 2000 caracteres; `assignments: [{ experimentId, variantId }]`, até 20) → `201 { event }`, via `transition()`, que grava as atribuições na mesma transação |
+| `POST` | `/applications/:id/transitions` | `{ to, note?, assignments? }` (nota até 10000 caracteres; `assignments: [{ experimentId, variantId }]`, até 20) → `201 { event }`, via `transition()`, que grava as atribuições na mesma transação |
 | `POST` | `/applications/:id/contacts` | `{ name?, role?, email?, linkedinUrl?, notes? }` → `201 { contact }` |
 | `PATCH` | `/contacts/:id` | Mesmos campos, parciais → `{ contact }` |
 | `DELETE` | `/contacts/:id` | `204` |
