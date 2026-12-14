@@ -1,0 +1,83 @@
+name: shiori
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-hardened: &hardened
+  user: node
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env.caddy
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on: [web]
+
+  web:
+    <<: *hardened
+    build: ./web
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    env_file: .env.web
+    networks: [edge, app]
+    depends_on: [api]
+
+  api:
+    <<: *hardened
+    build: { context: ./api, target: runtime }
+    tmpfs: [/tmp]
+    env_file: .env.api
+    networks: [app, egress, db]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  migrate:
+    <<: *hardened
+    build: { context: ./api, target: migrate }
+    restart: "no"
+    tmpfs: [/tmp]
+    env_file: .env.api
+    networks: [db]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env.db
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks: [db]
+    healthcheck:
+      # TCP: during initdb only the socket is up, before db/init has run.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  edge: {}
+  app: { internal: true }
+  egress: {}
+  db: { internal: true }
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pg_data:
