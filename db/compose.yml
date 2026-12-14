@@ -1,4 +1,4 @@
-# Local development database only. Production compose lives with the deploy setup.
+# Local development database only. Production is the root compose.yml.
 name: shiori-dev
 
 services:

@@ -14,7 +14,8 @@ Node 24 (`.nvmrc`), npm in both apps. Copy each `*.example` env file to its real
 - API (port 3001): `cd api && npm run start:dev`. Migrations: `npm run db:migrate` (dev) / `npm run db:deploy` (prod). Client: `npm run db:generate` (also runs on `postinstall`; output in `api/src/generated/`, gitignored).
 - Web (port 3000): `cd web && npm run dev`
 - Lint/build: `npm run lint`, `npm run build` in each app, or `.githooks/checks.sh web api`.
-- Reset a password (reads it from stdin, revokes the user's sessions): `cd api && npm run reset-password -- <email>`; in a container, `node dist/scripts/reset-password.js <email>`.
+- Reset a password (reads it from stdin, revokes the user's sessions): `cd api && npm run reset-password -- <email>`; in a container, `docker compose exec api node dist/scripts/reset-password.js <email>`.
+- Production (root `compose.yml`): create `.env.caddy`, `.env.web`, `.env.api`, `.env.db` from the root `*.example` files, then `docker compose up -d --build`. The `migrate` service runs `prisma migrate deploy` before `api` starts.
 - `api` is ESM (`"type": "module"`): relative imports need the `.js` extension.
 
 The guiding principle is **pragmatic and minimal**: the project must not take time away from actually applying to jobs. Automated tests are explicitly out of scope for the MVP.
@@ -62,9 +63,10 @@ Merge into `develop` only on a "ready for develop" verdict. Merge into `main` on
 
 - `web/`: Next.js 16 (App Router, `cacheComponents` on), shadcn/ui, TanStack Table, react-hook-form + Zod. Route protection lives in `web/proxy.ts` (Next 16's name for middleware).
 - `api/`: NestJS 12 on **Express** (not Fastify; the Better Auth integration needs Express), Prisma 7 with `@prisma/adapter-pg`. One `PrismaClient` instance (`api/src/common/prisma/prisma.client.ts`) is shared by Better Auth and the services; inject it as `PrismaClient`.
-- `db/`: dev-only Postgres compose.
-- Each has its own `package.json` and Dockerfile. There is no monorepo tooling and no shared package.
-- Deployed with Docker Compose on a VPS: Caddy → `web` → `api` → `postgres`.
+- `db/`: dev-only Postgres compose, plus `db/init/` (creates the non-superuser app role on the production database's first start).
+- `web` and `api` each have its own `package.json` and Dockerfile. There is no monorepo tooling and no shared package.
+- `caddy/`: the `Caddyfile` (HTTPS, routes everything to `web`).
+- Deployed with Docker Compose on a VPS (root `compose.yml`): Caddy → `web` → `api` → `postgres`. The Dockerfiles pin a patched Node image (`NODE_IMAGE`); bump `web` and `api` together. The Prisma generator sets `importFileExtension = "js"` explicitly because the image's deps stage has no `tsconfig.json` to infer it from.
 
 ## Architecture rules that span files
 
