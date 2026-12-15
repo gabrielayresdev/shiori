@@ -58,6 +58,7 @@
 - Experimentos de candidatura (testes A/B de abordagens, como currículo manual contra gerado por IA), com o funil por variante
 - Exclusão de uma candidatura
 - Tarefas concluídas contando no gráfico de atividade
+- Servidor MCP para um assistente listar as vagas salvas e salvar vagas novas, com chave pessoal
 
 ### Fora
 
@@ -205,6 +206,16 @@
 - Os rótulos do gráfico passam a dizer "atividades" ("3 atividades em 12 de nov.").
 - Marcar ou desmarcar uma tarefa recarrega o gráfico (`router.refresh()`).
 
+### RF17 — Servidor MCP
+- Um servidor MCP remoto deixa um assistente (Claude Duet, Claude Code, conectores do claude.ai) consultar as vagas salvas e salvar uma vaga nova sem abrir o Shiori. Fica em `https://<domínio>/api/mcp`, passando pelo BFF.
+- **Autenticação por chave pessoal**, sem OAuth: em `/settings`, o usuário cria uma chave com um nome (ex.: "Claude Duet"), que é mostrada uma única vez. No cliente, ela vai no header `Authorization: Bearer <chave>` (no claude.ai: "API key", enviada como "Authorization: Bearer"). A chave identifica o usuário: tudo que o MCP lê ou grava é só dele. A lista mostra nome, criação e último uso, e cada chave pode ser revogada.
+- **Tools:**
+  - `list_saved_jobs`: as vagas com status `saved` que não estão expiradas, na ordem do RF05 (prazo mais próximo primeiro, sem prazo no fim). Cada uma com id, empresa, cargo, prazo, modelo de trabalho, link e se foi salva por IA.
+  - `save_job`: salva uma vaga com os dados já estruturados pelo assistente (link obrigatório, empresa, cargo, senioridade, contrato, local, modelo, stack, prazo, notas e, opcionalmente, o texto da vaga), validados pelas mesmas regras do RF04. Não busca a página nem chama a LLM configurada no Shiori. A vaga entra como `saved`, com o evento inicial.
+- Se a vaga já foi salva (mesmo dedup do RF02), o `save_job` responde que ela já existe, com o id, sem erro e sem duplicar.
+- **Vagas salvas por IA são marcadas:** o evento inicial é gravado com o ator `mcp` e o nome da chave. A tabela mostra um indicador "via IA" na linha, e a timeline mostra o ator. A marca é permanente, mesmo depois de mudanças de status.
+- Fora: mudar status, editar ou excluir vagas pelo MCP; detalhes e timeline de uma vaga; contatos, tarefas e experimentos.
+
 ---
 
 ## 4. Arquitetura
@@ -279,6 +290,7 @@ api/src/
   experiments/     # experimentos A/B: variantes, atribuições, resultados
   llm-settings/    # configuração de provider/modelo/chave por usuário
   activity/        # gráfico de atividade
+  mcp/             # servidor MCP (RF17): chaves pessoais, guard da chave, tools
   common/          # env validado, erros, filtros, utilitários (SSRF, crypto)
 ```
 
@@ -372,6 +384,23 @@ create table todos (
 
 create index on todos (user_id);
 ```
+
+### `mcp_keys`
+
+```sql
+create table mcp_keys (
+  id            serial primary key,
+  user_id       text not null references "user"(id) on delete cascade,
+  name          text not null,           -- 1–100 caracteres; vira o actor_name das vagas salvas
+  key_hash      text not null unique,    -- SHA-256 da chave; a chave em si nunca é guardada
+  last4         text not null,           -- para reconhecer a chave na lista
+  last_used_at  timestamptz,
+  created_at    timestamptz not null default now()
+);
+```
+
+- A chave é aleatória (32 bytes, com prefixo `shiori_` para ser reconhecível), mostrada uma vez e procurada pelo hash. Revogar apaga a linha.
+- "Salva por IA" não tem coluna: é derivado do evento inicial da vaga (`from_status is null` e `actor_type = 'mcp'`).
 
 ### `contacts`
 
@@ -484,6 +513,13 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
+| `GET` | `/settings/mcp-keys` | `{ keys: [{ id, name, last4, lastUsedAt, createdAt }] }` (nunca a chave nem o hash) |
+| `POST` | `/settings/mcp-keys` | `{ name }` → `201 { key: { id, name, last4, createdAt }, secret }`: `secret` é a única vez que a chave aparece |
+| `DELETE` | `/settings/mcp-keys/:id` | `204`; revoga na hora |
+| `POST` | `/mcp` | Servidor MCP (RF17), Streamable HTTP sem estado e com resposta JSON. **Fora do guard de sessão**: exige `Authorization: Bearer <chave>`; sem chave ou com chave inválida, `401`. Tools `list_saved_jobs` e `save_job` |
+| `GET` / `DELETE` | `/mcp` | Também fora do guard de sessão: `405 Method Not Allowed` (sem stream SSE nem sessão). Se passassem pelo guard, o `401` faria o cliente procurar OAuth em `/.well-known/*` e falhar |
+
+O `list_saved_jobs` reaproveita o `GET /applications` com `status=saved` e `hideStale=1`. O `save_job` usa o mesmo schema e o mesmo `create()` do `POST /applications`, com o ator `{ type: 'mcp', name: <nome da chave> }`; uma vaga duplicada volta como resultado normal (`{ duplicate: true, applicationId }`), não como erro do tool. A lista do `GET /applications` ganha o campo `savedByAi`.
 
 Erros de `GET /applications/:id`, `DELETE /applications/:id` e `POST /applications/:id/transitions` (o `422` só nas transições): `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_transition' }` (fora do `TRANSITIONS`, status mudou no meio ou decisão manual protegida).
 
@@ -825,9 +861,9 @@ Concorrência: o `update` é condicionado ao status lido (`where status = from`)
 
 | `actor_type` | Exemplo de `actor_name` | Uso |
 |---|---|---|
-| `user` | id do usuário | Mudanças pela UI (único ator no MVP) |
+| `user` | id do usuário | Mudanças pela UI (único ator que muda status no MVP) |
 | `llm` | nome da automação | Classificadores futuros |
-| `mcp` | nome do servidor/ferramenta | Integrações via MCP |
+| `mcp` | nome da chave MCP | Vagas salvas pelo servidor MCP (RF17) |
 | `script` | nome do script | Scripts pontuais |
 | `job` | nome do job agendado | Rotinas agendadas |
 
@@ -1071,6 +1107,7 @@ volumes:
 - Timeout e limite de tamanho de resposta nos fetches.
 - Usuário do Postgres com permissão **só no schema do app** (não superuser).
 - API keys de LLM criptografadas no banco (ver [seção 8](#configuração-de-llm-por-usuário)).
+- **Chaves do MCP** (RF17): só o hash no banco, comparado por lookup do hash; nunca logadas. O BFF repassa o header `authorization` **só** em `/api/mcp`. O servidor precisa ser alcançável pela internet na porta 443, porque os conectores do claude.ai conectam a partir da infraestrutura da Anthropic.
 - **PDF não confiável** (RF13): o parse roda no `api` com `unpdf` numa versão com pdf.js corrigido (CVE-2024-4367, execução de JS via fontes; `isEvalSupported: false`), com o arquivo só em memória e o limite de 1 MB. O texto do currículo é dado pessoal: vai só para o provider configurado pelo próprio usuário e nunca é logado.
 
 ### VPS
@@ -1104,3 +1141,5 @@ Nenhuma no momento. Decididas:
 - **Kanban** por status.
 - **Métricas** (taxa de resposta, tempo médio por etapa), o que pode exigir migrar o `stale` calculado para um status real `ghosted` via job.
 - **Agregação automática** de vagas a partir de ATSs públicos (Gupy, Greenhouse, Lever), com digest diário.
+- **OAuth no servidor MCP** (plugin oauth-provider do Better Auth), se algum cliente exigir login por conta em vez de chave. Exigiria servir `/.well-known/*` e `/auth/*` pelo Next (ver [seção 11](#decisões-de-implementação)).
+- **Mais tools no MCP:** mudar status (pela `transition()`, com o ator `mcp` e a proteção de decisões manuais), detalhes e timeline de uma vaga.
