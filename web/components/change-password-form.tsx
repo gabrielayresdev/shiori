@@ -1,6 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
@@ -13,6 +14,7 @@ import { authErrorMessage } from '@/lib/labels';
 type Result = { kind: 'success' | 'error'; message: string };
 
 export function ChangePasswordForm() {
+  const router = useRouter();
   const [result, setResult] = useState<Result | null>(null);
   const {
     register,
@@ -35,7 +37,12 @@ export function ChangePasswordForm() {
       return;
     }
     reset();
-    setResult({ kind: 'success', message: 'Senha alterada. As outras sessões foram encerradas.' });
+    setResult({
+      kind: 'success',
+      message: 'Senha alterada. As outras sessões foram encerradas e as chaves do MCP, revogadas.',
+    });
+    // The password change also revoked the MCP keys (RF17): reload their card.
+    router.refresh();
   }
 
   return (

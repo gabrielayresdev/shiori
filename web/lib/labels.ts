@@ -197,3 +197,22 @@ export function experimentErrorMessage(body: { reason?: string; code?: string })
   const key = body.reason ?? body.code;
   return (key && EXPERIMENT_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
 }
+
+// RF17.
+export const SAVED_BY_AI_LABEL = 'Salva via IA';
+
+export const MCP_KEY_ERROR_LABEL: Record<string, string> = {
+  invalid_body: 'Nome inválido. Use de 1 a 100 caracteres.',
+  mcp_key_not_found: 'Chave não encontrada. Ela pode ter sido revogada.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function mcpKeyErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && MCP_KEY_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
+export const MCP_KEYS_LOAD_ERROR =
+  'Não foi possível carregar as chaves. Recarregue a página para tentar de novo.';

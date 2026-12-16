@@ -79,6 +79,12 @@ async function proxy(req: Request, { params }: RouteContext<'/api/[...path]'>) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // RF17: the MCP server authenticates by `Authorization: Bearer <key>`. No
+  // other route takes that header, so it is forwarded only to /mcp.
+  if (path.length === 1 && path[0] === 'mcp') {
+    const authorization = req.headers.get('authorization');
+    if (authorization) headers.set('authorization', authorization);
+  }
   const ip = clientIp(req);
   if (ip) headers.set('x-forwarded-for', ip);
 

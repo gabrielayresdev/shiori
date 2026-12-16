@@ -12,7 +12,7 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, ExternalLink } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Bot, ChevronRight, ExternalLink } from 'lucide-react';
 import { Fragment, type MouseEvent, useMemo } from 'react';
 import { ApplicationDetail } from '@/components/application-detail';
 import { Ribbon } from '@/components/ribbon';
@@ -29,7 +29,7 @@ import { cardAnchorId, rowAnchorId, TABLE_MIN_WIDTH } from '@/lib/anchors';
 import { DEADLINE_SOON_DAYS } from '@/lib/applications-filters';
 import { daysUntil, formatDate, formatDateTime, relativeTime, todayInAppTz } from '@/lib/format';
 import { type ApplicationListItem, STATUSES } from '@/lib/job-data';
-import { REMOTE_LABEL } from '@/lib/labels';
+import { REMOTE_LABEL, SAVED_BY_AI_LABEL } from '@/lib/labels';
 import { useCollapse } from '@/lib/use-collapse';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
@@ -73,7 +73,12 @@ function buildColumns(now: number) {
     helper.accessor('company', {
       header: ({ column }) => <SortHeader column={column} label="Empresa" />,
       sortFn: compareText,
-      cell: ({ row }) => <span className="font-medium">{row.original.company}</span>,
+      cell: ({ row }) => (
+        <span className="font-medium">
+          {row.original.company}
+          {row.original.savedByAi && <SavedByAiIcon />}
+        </span>
+      ),
     }),
     helper.accessor('title', {
       header: ({ column }) => <SortHeader column={column} label="Cargo" />,
@@ -191,7 +196,8 @@ function renderRow(row: AppRow, isTable: boolean, columnCount: number) {
             key={cell.id}
             className={cn(
               index === 0 && 'relative w-10 pr-0',
-              WRAPPING_COLUMNS.has(cell.column.id) && 'min-w-32 py-2 whitespace-normal wrap-anywhere',
+              WRAPPING_COLUMNS.has(cell.column.id) &&
+                'min-w-32 py-2 whitespace-normal wrap-anywhere',
             )}
           >
             {/* The ribbon marks the open row. */}
@@ -261,7 +267,10 @@ function ApplicationCard({
       <div className="flex items-start gap-3">
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate font-medium">{app.title}</span>
-          <span className="truncate t-small text-muted-foreground">{app.company}</span>
+          <span className="truncate t-small text-muted-foreground">
+            {app.company}
+            {app.savedByAi && <SavedByAiIcon />}
+          </span>
         </div>
         <JobLink url={app.url} />
         <ExpandButton row={row} />
@@ -384,5 +393,15 @@ function JobLink({ url }: { url: string }) {
     >
       <ExternalLink className="size-4" />
     </a>
+  );
+}
+
+// RF17: the job was saved by an assistant through the MCP server.
+function SavedByAiIcon() {
+  return (
+    <span title={SAVED_BY_AI_LABEL} className="ml-1.5 inline-flex align-[-2px]">
+      <Bot aria-hidden className="size-3.5 text-muted-foreground" />
+      <span className="sr-only">{SAVED_BY_AI_LABEL}</span>
+    </span>
   );
 }

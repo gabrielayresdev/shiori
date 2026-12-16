@@ -486,7 +486,7 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `*` | `/auth/*` | Rotas do Better Auth |
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial. Aceita `contacts: [{ name, role, email, linkedinUrl, notes }]`, salvos na mesma transação |
-| `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired }] }`, na ordenação padrão do RF05. Query inválida: `400 { reason: 'invalid_body' }` |
+| `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired, savedByAi }] }`, na ordenação padrão do RF05 (`savedByAi`: vaga salva pelo MCP, RF17). Query inválida: `400 { reason: 'invalid_body' }` |
 | `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) mais tarefas concluídas (`done_at`, RF16) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`union all` + `group by`) sobre `events` das candidaturas do usuário e `todos` (as escondidas também) |
 | `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }], todos: [{ id, title, doneAt }] }`: as mudanças de status e as tarefas concluídas (RF16) do dia, cada lista da mais recente à mais antiga (o front mistura por hora). `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
 | `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null` e `experiments` (os ativos mais os encerrados em que a vaga está, cada um com `variants` e o `variantId` atribuído ou `null`). Carregado ao expandir a linha |
@@ -513,13 +513,13 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `GET` | `/settings/llm` | `{ settings: { provider, model, apiKeyLast4, updatedAt } \| null }` (nunca a chave) |
 | `PUT` | `/settings/llm` | `{ provider, model, apiKey? }`; valida a chave antes de salvar. Sem `apiKey`, só troca o modelo (mesmo provider) |
 | `GET` | `/settings/llm/models` | `{ providers: [{ provider, models }] }`, lista fixa |
-| `GET` | `/settings/mcp-keys` | `{ keys: [{ id, name, last4, lastUsedAt, createdAt }] }` (nunca a chave nem o hash) |
-| `POST` | `/settings/mcp-keys` | `{ name }` → `201 { key: { id, name, last4, createdAt }, secret }`: `secret` é a única vez que a chave aparece |
+| `GET` | `/settings/mcp-keys` | `{ serverUrl, keys: [{ id, name, last4, lastUsedAt, createdAt }] }` (nunca a chave nem o hash; `serverUrl` = `PUBLIC_WEB_URL` + `/api/mcp`), as mais recentes primeiro |
+| `POST` | `/settings/mcp-keys` | `{ name }` (1–100 caracteres) → `201 { key: { id, name, last4, lastUsedAt, createdAt }, secret }`: `secret` é a única vez que a chave aparece |
 | `DELETE` | `/settings/mcp-keys/:id` | `204`; revoga na hora |
-| `POST` | `/mcp` | Servidor MCP (RF17), Streamable HTTP sem estado e com resposta JSON. **Fora do guard de sessão**: exige `Authorization: Bearer <chave>`; sem chave ou com chave inválida, `401`. Tools `list_saved_jobs` e `save_job` |
-| `GET` / `DELETE` | `/mcp` | Também fora do guard de sessão: `405 Method Not Allowed` (sem stream SSE nem sessão). Se passassem pelo guard, o `401` faria o cliente procurar OAuth em `/.well-known/*` e falhar |
+| `POST` | `/mcp` | Servidor MCP (RF17), Streamable HTTP sem estado e com resposta JSON. **Fora do guard de sessão**: exige `Authorization: Bearer <chave>`; sem chave ou com chave inválida, `401 { reason: 'invalid_mcp_key' }`. Tools `list_saved_jobs` e `save_job` |
+| `GET` / `DELETE` | `/mcp` | Também fora do guard de sessão: `405 Method Not Allowed` com `Allow: POST` (sem stream SSE nem sessão). Se passassem pelo guard, o `401` faria o cliente procurar OAuth em `/.well-known/*` e falhar |
 
-O `list_saved_jobs` reaproveita o `GET /applications` com `status=saved` e `hideStale=1`. O `save_job` usa o mesmo schema e o mesmo `create()` do `POST /applications`, com o ator `{ type: 'mcp', name: <nome da chave> }`; uma vaga duplicada volta como resultado normal (`{ duplicate: true, applicationId }`), não como erro do tool. A lista do `GET /applications` ganha o campo `savedByAi`.
+O `list_saved_jobs` reaproveita o `GET /applications` com `status=saved` e `hideStale=1`. O `save_job` usa o mesmo schema e o mesmo `create()` do `POST /applications`, com o ator `{ type: 'mcp', name: <nome da chave> }`; uma vaga duplicada volta como resultado normal (`{ duplicate: true, applicationId }`), não como erro do tool. Os erros do tool vêm com `isError` e `{ reason }`: `invalid_body` (com `issues`), `invalid_url` ou `internal_error`; entrada fora do schema do tool (ex.: enum inválido) é recusada pelo SDK, também com `isError`. A lista do `GET /applications` ganha o campo `savedByAi`. Erros das chaves: `400 { reason: 'invalid_body' }`, `404 { reason: 'mcp_key_not_found' }` (não existe ou é de outro usuário). Detalhes em [`mcp-server.md`](mcp-server.md).
 
 Erros de `GET /applications/:id`, `DELETE /applications/:id` e `POST /applications/:id/transitions` (o `422` só nas transições): `400 { reason: 'invalid_body' }` (corpo ou `:id` inválido), `404 { reason: 'application_not_found' }` (não existe ou é de outro usuário), `422 { reason: 'invalid_transition' }` (fora do `TRANSITIONS`, status mudou no meio ou decisão manual protegida).
 
@@ -895,14 +895,14 @@ Visual: [design system](design-system.md) (tokens, componentes e mocks das telas
 | `/signup` | Cadastro (só emails da allowlist) |
 | `/` | Gráfico de atividade + lista de tarefas + lista de candidaturas + botão "Importar vaga" |
 | `/import` | Input de link → formulário de revisão → salvar |
-| `/settings` | Troca de senha; provider, modelo e API key da LLM |
+| `/settings` | Troca de senha; provider, modelo e API key da LLM; chaves do MCP (RF17: endereço do servidor, criar, listar e revogar) |
 | `/experiments` | Lista de experimentos (etapa, status, vagas por variante) + "Novo experimento" |
 | `/experiments/:id` | Resultados por variante (RF14), encerrar/reabrir e excluir |
 
 ### Lista de candidaturas
 
 - **TanStack Table** + **shadcn/ui**.
-- Colunas: empresa, cargo, status (badge colorido), prazo, modelo de trabalho, última atualização. Badges extras para `stale` ("sem resposta") e `expired`.
+- Colunas: empresa, cargo, status (badge colorido), prazo, modelo de trabalho, última atualização. Badges extras para `stale` ("sem resposta") e `expired`. Vagas salvas pelo MCP (RF17) têm um ícone de robô depois da empresa ("Salva via IA").
 - **Linha expansível** (`getRowCanExpand` + `<tr>` extra com `colSpan`), com layout livre:
   - Esquerda: detalhes (stack, contrato, local, link da vaga, notas), o texto da vaga recolhível e a ação de mudar status: select só com as transições válidas, anotação opcional e "Salvar" (não há desfazer).
   - Direita: timeline vertical do histórico.
@@ -1107,7 +1107,7 @@ volumes:
 - Timeout e limite de tamanho de resposta nos fetches.
 - Usuário do Postgres com permissão **só no schema do app** (não superuser).
 - API keys de LLM criptografadas no banco (ver [seção 8](#configuração-de-llm-por-usuário)).
-- **Chaves do MCP** (RF17): só o hash no banco, comparado por lookup do hash; nunca logadas. O BFF repassa o header `authorization` **só** em `/api/mcp`. O servidor precisa ser alcançável pela internet na porta 443, porque os conectores do claude.ai conectam a partir da infraestrutura da Anthropic.
+- **Chaves do MCP** (RF17): só o hash no banco, comparado por lookup do hash; nunca logadas. Trocar a senha (e o script `reset-password`) revoga todas as chaves do usuário, como faz com as outras sessões: uma chave criada a partir de uma sessão roubada não sobrevive à recuperação da conta. O BFF repassa o header `authorization` **só** em `/api/mcp`. O servidor precisa ser alcançável pela internet na porta 443, porque os conectores do claude.ai conectam a partir da infraestrutura da Anthropic.
 - **PDF não confiável** (RF13): o parse roda no `api` com `unpdf` numa versão com pdf.js corrigido (CVE-2024-4367, execução de JS via fontes; `isEvalSupported: false`), com o arquivo só em memória e o limite de 1 MB. O texto do currículo é dado pessoal: vai só para o provider configurado pelo próprio usuário e nunca é logado.
 
 ### VPS

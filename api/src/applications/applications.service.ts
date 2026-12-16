@@ -32,7 +32,13 @@ export class ApplicationsService {
 
   // Creating a row with the default 'saved' status is not a status change, so
   // it does not go through transition(); the initial event has no from status.
-  async create(userId: string, body: CreateApplication) {
+  // RF17: the MCP server passes its own actor; that initial event is what
+  // marks the job as saved by AI (savedByAi in list()).
+  async create(
+    userId: string,
+    body: CreateApplication,
+    actor: Actor = { type: 'user', name: userId },
+  ) {
     const { rawText, deadline, ...fields } = body;
     const { url, source, externalId } = this.resolver.resolve(body.url);
     // The same clock as transition(), so the timeline order never mixes the
@@ -58,8 +64,8 @@ export class ApplicationsService {
           applicationId: application.id,
           fromStatus: null,
           toStatus: 'saved',
-          actorType: 'user',
-          actorName: userId,
+          actorType: actor.type,
+          actorName: actor.name,
           metadata: { source },
           createdAt: now,
         });
@@ -98,12 +104,15 @@ export class ApplicationsService {
         remote: true,
         url: true,
         lastEventAt: true,
+        // RF17: the initial event (no from status) written by the MCP server.
+        events: { where: SAVED_BY_AI_EVENT, select: { id: true }, take: 1 },
       },
     });
 
-    const applications = rows.sort(compareDefault).map((row) => ({
+    const applications = rows.sort(compareDefault).map(({ events, ...row }) => ({
       ...row,
       deadline: toDateString(row.deadline),
+      savedByAi: events.length > 0,
       ...flags(row, now),
     }));
     return { applications };
@@ -251,6 +260,9 @@ export class ApplicationsService {
 }
 
 export type Actor = { type: ActorType; name: string };
+
+// RF17: "saved by AI" has no column; it is the initial event's actor.
+const SAVED_BY_AI_EVENT = { fromStatus: null, actorType: 'mcp' } satisfies Prisma.EventWhereInput;
 
 // Timeline fields sent to the frontend; metadata stays internal. transition()
 // returns the same fields.

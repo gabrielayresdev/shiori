@@ -51,6 +51,8 @@ export type ApplicationListItem = {
   lastEventAt: string;
   stale: boolean;
   expired: boolean;
+  // RF17: saved through the MCP server (initial event by actor 'mcp').
+  savedByAi: boolean;
 };
 
 // Mirrors TRANSITIONS in api/src/applications/application.constants.ts: change

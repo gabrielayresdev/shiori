@@ -130,3 +130,16 @@ export class InvalidAssignmentError extends DomainError {
   readonly status = HttpStatus.UNPROCESSABLE_ENTITY;
   readonly reason = 'invalid_assignment';
 }
+
+// Missing or owned by another user: both answer 404, so ids don't leak.
+export class McpKeyNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'mcp_key_not_found';
+}
+
+// RF17: no Authorization header, not a Bearer key, or a key that doesn't
+// exist (never created or revoked). The message is for logs only.
+export class InvalidMcpKeyError extends DomainError {
+  readonly status = HttpStatus.UNAUTHORIZED;
+  readonly reason = 'invalid_mcp_key';
+}
