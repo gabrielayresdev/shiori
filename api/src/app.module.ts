@@ -8,6 +8,7 @@ import { PrismaModule } from './common/prisma/prisma.module.js';
 import { ExperimentsModule } from './experiments/experiments.module.js';
 import { ExtractionModule } from './extraction/extraction.module.js';
 import { LlmSettingsModule } from './llm-settings/llm-settings.module.js';
+import { McpModule } from './mcp/mcp.module.js';
 import { TodosModule } from './todos/todos.module.js';
 
 @Module({
@@ -20,6 +21,7 @@ import { TodosModule } from './todos/todos.module.js';
     ActivityModule,
     TodosModule,
     ExperimentsModule,
+    McpModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: DomainErrorFilter }],
 })
