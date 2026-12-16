@@ -1,9 +1,10 @@
 'use client';
 
-import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react';
+import { ChevronRight, ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ApplicationExperiments } from '@/components/application-experiments';
+import { CopyButton } from '@/components/copy-button';
 import { DeleteApplication } from '@/components/delete-application';
 import { StatusChangeForm } from '@/components/status-change-form';
 import { Timeline } from '@/components/timeline';
@@ -224,7 +225,7 @@ function JobDescription({ id, text }: { id: number; text: string }) {
           />
           Descrição da vaga
         </button>
-        <CopyButton text={text} />
+        <CopyButton text={text} label="Copiar texto da vaga" copiedLabel="Texto copiado" />
       </div>
       {mounted && (
         <div id={panelId} {...outerProps}>
@@ -234,49 +235,5 @@ function JobDescription({ id, text }: { id: number; text: string }) {
         </div>
       )}
     </div>
-  );
-}
-
-// Copies the job's raw text; the icon turns into a check for a moment.
-function CopyButton({ text }: { text: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  async function copy() {
-    let next: 'copied' | 'failed' = 'copied';
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      next = 'failed';
-    }
-    setState(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setState('idle'), 2000);
-  }
-
-  const label =
-    state === 'copied'
-      ? 'Texto copiado'
-      : state === 'failed'
-        ? 'Não foi possível copiar'
-        : 'Copiar texto da vaga';
-  return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        onClick={copy}
-        aria-label={label}
-        title={label}
-        className={cn(state === 'failed' && 'text-destructive')}
-      >
-        {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
-      </Button>
-      <span role="status" className="sr-only">
-        {state === 'idle' ? '' : label}
-      </span>
-    </>
   );
 }
