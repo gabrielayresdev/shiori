@@ -1,4 +1,19 @@
+{
+	# Clients send no SNI when connecting to an IP address.
+	default_sni {$DOMAIN}
+}
+
 {$DOMAIN} {
+	# For a DOMAIN that is an IP address: Let's Encrypt issues IP certificates
+	# only under the shortlived (~6-day) profile. Naming an issuer drops Caddy's
+	# default ones (and their ZeroSSL fallback), so remove this block when
+	# DOMAIN is a hostname, to get the default 90-day certificates back.
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+
 	encode zstd gzip
 
 	header {
