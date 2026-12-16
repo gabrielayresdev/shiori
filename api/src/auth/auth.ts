@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { env } from '../common/env.js';
 import { prisma } from '../common/prisma/prisma.client.js';
 
@@ -16,6 +16,16 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 10,
+  },
+  hooks: {
+    // RF17: a password change also revokes the user's MCP keys, the same way
+    // it ends the other sessions; a key created from a stolen session must not
+    // outlive the recovery. reset-password does the same.
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== '/change-password' || isAPIError(ctx.context.returned)) return;
+      const userId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
+      if (userId) await prisma.mcpKey.deleteMany({ where: { userId } });
+    }),
   },
   databaseHooks: {
     user: {

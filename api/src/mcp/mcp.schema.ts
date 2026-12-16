@@ -35,6 +35,7 @@ export const SaveJobInputShape = {
   remote: z.enum(REMOTES).nullable().optional().describe('Work model.'),
   stack: z
     .array(z.string())
+    .nullable()
     .optional()
     .describe('Technologies the posting asks for, one per item (at most 30).'),
   deadline: z
@@ -42,9 +43,14 @@ export const SaveJobInputShape = {
     .nullable()
     .optional()
     .describe('Application deadline as YYYY-MM-DD; leave out when there is none.'),
-  notes: z.string().optional().describe('Free notes for the user (up to 5000 characters).'),
+  notes: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('Free notes for the user (up to 5000 characters).'),
   rawText: z
     .string()
+    .nullable()
     .optional()
     .describe('Full job description text, kept for later reading (up to 20000 characters).'),
 };

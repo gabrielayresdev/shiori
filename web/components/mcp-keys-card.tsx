@@ -22,7 +22,14 @@ type Props = { serverUrl: string; keys: McpKey[]; now: number };
 // shown once, here; after that only its last 4 characters.
 export function McpKeysCard({ serverUrl, keys, now }: Props) {
   const router = useRouter();
-  const [created, setCreated] = useState<CreatedMcpKey | null>(null);
+  // The new key and the list it was created against. Once the list reloads
+  // (router.refresh) without it (revoked, or a password change revoked every
+  // key), the secret block goes away too.
+  const [fresh, setFresh] = useState<{ created: CreatedMcpKey; listBefore: McpKey[] } | null>(null);
+  const created =
+    fresh && (fresh.listBefore === keys || keys.some((key) => key.id === fresh.created.key.id))
+      ? fresh.created
+      : null;
   const [error, setError] = useState<string | null>(null);
 
   const {
@@ -54,7 +61,7 @@ export function McpKeysCard({ serverUrl, keys, now }: Props) {
       setError(mcpKeyErrorMessage(body as { reason?: string; code?: string }));
       return;
     }
-    setCreated(body as CreatedMcpKey);
+    setFresh({ created: body as CreatedMcpKey, listBefore: keys });
     reset({ name: '' });
     router.refresh();
   }
@@ -85,7 +92,7 @@ export function McpKeysCard({ serverUrl, keys, now }: Props) {
             variant="ghost"
             size="sm"
             className="justify-self-start"
-            onClick={() => setCreated(null)}
+            onClick={() => setFresh(null)}
           >
             Já copiei
           </Button>
@@ -118,14 +125,7 @@ export function McpKeysCard({ serverUrl, keys, now }: Props) {
       ) : (
         <ul className="grid divide-y border-y">
           {keys.map((key) => (
-            <McpKeyRow
-              key={key.id}
-              mcpKey={key}
-              now={now}
-              onRevoked={() => {
-                if (created?.key.id === key.id) setCreated(null);
-              }}
-            />
+            <McpKeyRow key={key.id} mcpKey={key} now={now} />
           ))}
         </ul>
       )}
@@ -133,15 +133,7 @@ export function McpKeysCard({ serverUrl, keys, now }: Props) {
   );
 }
 
-function McpKeyRow({
-  mcpKey,
-  now,
-  onRevoked,
-}: {
-  mcpKey: McpKey;
-  now: number;
-  onRevoked: () => void;
-}) {
+function McpKeyRow({ mcpKey, now }: { mcpKey: McpKey; now: number }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -162,7 +154,6 @@ function McpKeyRow({
         setBusy(false);
         return;
       }
-      onRevoked();
       // busy stays on until the refresh removes the row, so no second click.
       router.refresh();
     } catch {

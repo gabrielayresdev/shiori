@@ -1,4 +1,4 @@
-// Resets a user's password and revokes all their sessions.
+// Resets a user's password and revokes all their sessions and MCP keys (RF17).
 // Usage: npm run reset-password -- <email>   (prod: node dist/scripts/reset-password.js <email>)
 // The new password is read from stdin so it never lands in the shell history.
 import { createInterface } from 'node:readline/promises';
@@ -56,11 +56,15 @@ async function main() {
     );
   }
 
+  // Keys first: if a later step fails, a stolen key is already gone.
+  const { count: keys } = await prisma.mcpKey.deleteMany({
+    where: { userId: found.user.id },
+  });
   await ctx.internalAdapter.updatePassword(found.user.id, await ctx.password.hash(password));
   const { count } = await prisma.session.deleteMany({
     where: { userId: found.user.id },
   });
-  console.log(`Password reset for ${email}; ${count} session(s) revoked`);
+  console.log(`Password reset for ${email}; ${count} session(s) and ${keys} MCP key(s) revoked`);
 }
 
 main()

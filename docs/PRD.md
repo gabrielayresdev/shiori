@@ -1107,7 +1107,7 @@ volumes:
 - Timeout e limite de tamanho de resposta nos fetches.
 - Usuário do Postgres com permissão **só no schema do app** (não superuser).
 - API keys de LLM criptografadas no banco (ver [seção 8](#configuração-de-llm-por-usuário)).
-- **Chaves do MCP** (RF17): só o hash no banco, comparado por lookup do hash; nunca logadas. O BFF repassa o header `authorization` **só** em `/api/mcp`. O servidor precisa ser alcançável pela internet na porta 443, porque os conectores do claude.ai conectam a partir da infraestrutura da Anthropic.
+- **Chaves do MCP** (RF17): só o hash no banco, comparado por lookup do hash; nunca logadas. Trocar a senha (e o script `reset-password`) revoga todas as chaves do usuário, como faz com as outras sessões: uma chave criada a partir de uma sessão roubada não sobrevive à recuperação da conta. O BFF repassa o header `authorization` **só** em `/api/mcp`. O servidor precisa ser alcançável pela internet na porta 443, porque os conectores do claude.ai conectam a partir da infraestrutura da Anthropic.
 - **PDF não confiável** (RF13): o parse roda no `api` com `unpdf` numa versão com pdf.js corrigido (CVE-2024-4367, execução de JS via fontes; `isEvalSupported: false`), com o arquivo só em memória e o limite de 1 MB. O texto do currículo é dado pessoal: vai só para o provider configurado pelo próprio usuário e nunca é logado.
 
 ### VPS
