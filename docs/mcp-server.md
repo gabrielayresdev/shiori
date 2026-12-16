@@ -35,6 +35,7 @@
 | D13 | Card em `/settings` | "Chaves do MCP": URL do servidor com "Copiar"; formulário com o nome (1–100) e "Criar chave"; a chave nova aparece uma vez num bloco com "Copiar" e o aviso "Ela não será mostrada de novo. Use no header `Authorization: Bearer`."; a lista mostra nome, `…last4`, criação e último uso ("Nunca usada"), cada uma com "Revogar" e confirmação inline. Revogar uma chave que já sumiu (404) conta como revogada. | Decisão do usuário (só a URL, sem comando). Mesmo padrão de confirmação do RF15. |
 | D14 | Limites | Nome com `text(1, 100)`, repetido permitido, sem limite de quantidade de chaves. | App pessoal. O nome só identifica a chave. |
 | D15 | Módulo | `api/src/mcp/`: `mcp-keys.service.ts`, `mcp-keys.controller.ts` (`/settings/mcp-keys`), `mcp-key.guard.ts`, `mcp.controller.ts`, `mcp-tools.ts` (monta o `McpServer`), `mcp.schema.ts`, `mcp.module.ts`. O `ApplicationsModule` exporta o `ApplicationsService` e o `JobSourceResolver` vem do `JobSourcesModule`. | PRD §4. Sem abstração nova. |
+| D16 | Troca de senha | Trocar a senha (`hooks.after` do Better Auth em `/change-password`) e o script `reset-password` apagam todas as chaves do MCP do usuário. O card da senha e o das chaves avisam. | Achado da revisão de 15/12/2026, decidido pelo usuário: uma chave criada a partir de uma sessão roubada não pode sobreviver à recuperação da conta. |
 
 ## 3. Fluxo
 ```
@@ -146,8 +147,9 @@ Erros das chaves: `400 { reason: 'invalid_body' }`, `404 { reason: 'mcp_key_not_
 8. Mudar o status da vaga do passo 4 para "Aplicada": o ícone continua.
 9. Com um segundo usuário, a chave dele só lista as vagas dele, e o `DELETE` da chave do primeiro dá 404.
 10. Revogar a chave → a próxima chamada dá `401`; a vaga do passo 4 continua marcada.
-11. Importar uma vaga pela UI: sem ícone, ator "Você" (o `create()` sem ator não mudou).
-12. Produção: conector personalizado no claude.ai com a URL e a chave em "Request headers" (D11), listar e salvar uma vaga. Se o campo não aparecer, repetir os passos 3–4 com o Claude Code apontando para a URL de produção.
+11. Criar uma chave, trocar a senha em `/settings`: a chave some da lista e a próxima chamada com ela dá `401`.
+12. Importar uma vaga pela UI: sem ícone, ator "Você" (o `create()` sem ator não mudou).
+13. Produção: conector personalizado no claude.ai com a URL e a chave em "Request headers" (D11), listar e salvar uma vaga. Se o campo não aparecer, repetir os passos 3–4 com o Claude Code apontando para a URL de produção.
 
 ## 10. Evoluções futuras
 - Mais tools: mudar status (pela `transition()`, ator `mcp`, com a proteção das decisões manuais), detalhes e timeline de uma vaga.

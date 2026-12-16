@@ -70,6 +70,8 @@ export function buildMcpServer(key: McpKeyIdentity, { applications, resolver }: 
           remote: input.remote ?? null,
           stack: input.stack ?? [],
           deadline: input.deadline ?? null,
+          notes: input.notes ?? undefined,
+          rawText: input.rawText ?? undefined,
         });
         if (!parsed.success) {
           return error('invalid_body', { issues: z.flattenError(parsed.error).fieldErrors });

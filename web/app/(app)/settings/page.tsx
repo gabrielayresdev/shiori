@@ -35,7 +35,7 @@ export default function SettingsPage() {
           <CardTitle>Chaves do MCP</CardTitle>
           <CardDescription>
             Deixam um assistente (Claude Code, conectores do claude.ai) listar as vagas salvas e
-            salvar vagas novas. Cada chave pode ser revogada a qualquer momento.
+            salvar vagas novas. Cada chave pode ser revogada a qualquer momento, e trocar a senha revoga todas.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -48,7 +48,7 @@ export default function SettingsPage() {
         <CardHeader>
           <CardTitle>Senha</CardTitle>
           <CardDescription>
-            Ao trocar a senha, as sessões em outros dispositivos são encerradas.
+            Ao trocar a senha, as sessões em outros dispositivos são encerradas e as chaves do MCP são revogadas.
           </CardDescription>
         </CardHeader>
         <CardContent>
