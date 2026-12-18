@@ -99,7 +99,7 @@
 - Tabela com: empresa, cargo, status (badge), prazo, modelo de trabalho, última atualização.
 - Filtros (no servidor, guardados na URL da `/`):
   - **status**, com vários selecionáveis (nenhum = todos);
-  - **"prazo nos próximos 7 dias"**: prazo entre hoje e hoje + 7, para qualquer status;
+  - **"prazo nos próximos 7 dias"**: prazo exibido (o da vaga nas `saved`, o da etapa atual nas ativas, RF18) entre hoje e hoje + 7;
   - **"esconder paradas"**: esconde as `stale` **e** as `expired`. Começa desligado.
   - **busca** por texto livre: cada palavra precisa aparecer (sem diferenciar maiúsculas, como trecho) na empresa, no cargo, na stack, no local ou nas notas. Atualiza a lista após uma pausa na digitação. Não busca no texto completo da vaga.
 - Ordenação padrão por grupos: primeiro as `saved`, por prazo mais próximo (sem prazo no fim do grupo); depois as ativas (`applied`, `in_process`, `interview`, `offer`), as há mais tempo sem atualização primeiro; por fim as `rejected`, as mais recentes primeiro. Clicar no cabeçalho de uma coluna reordena (no client, sobre o resultado filtrado).
@@ -216,6 +216,13 @@
 - Se a vaga já foi salva (mesmo dedup do RF02), o `save_job` responde que ela já existe, com o id, sem erro e sem duplicar.
 - **Vagas salvas por IA são marcadas:** o evento inicial é gravado com o ator `mcp` e o nome da chave. A tabela mostra um indicador "via IA" na linha, e a timeline mostra o ator. A marca é permanente, mesmo depois de mudanças de status.
 - Fora: mudar status, editar ou excluir vagas pelo MCP; detalhes e timeline de uma vaga; contatos, tarefas e experimentos.
+
+### RF18 — Data da etapa
+- Ao mudar o status, o usuário pode informar a **data da etapa** (prazo de um teste, dia de uma entrevista) e, opcionalmente, um horário (hora local de `America/Sao_Paulo`). Horário sem data não é aceito.
+- A data de uma etapa pode ser editada ou removida depois, pelo lápis na timeline, sem mudar o status: não cria evento, não muda a "última atualização", o gráfico de atividade nem o "sem resposta". O evento inicial não tem data de etapa (a data dele é o prazo da vaga).
+- O **prazo da vaga** passa a ser editável (e removível) nos detalhes, para corrigir uma importação.
+- **Prazo exibido** na coluna "Prazo", calculado na consulta: `saved` → prazo da vaga; `applied`, `in_process`, `interview`, `offer` → data do evento mais recente (pode ser vazia); `rejected` → nenhum. O destaque de "em breve" vale para qualquer status; vencido fica em vermelho só nas `saved` (`expired`) e apagado nas demais, sem badge novo. O filtro "prazo nos próximos 7 dias" e a ordenação pela coluna usam o prazo exibido.
+- Fora: lembretes, notificações e integração com agenda; um alerta de "etapa vencida"; eventos sem mudança de status; datas de etapa no MCP. Plano em [`step-dates.md`](step-dates.md).
 
 ---
 
@@ -348,11 +355,16 @@ create table events (
   actor_name      text not null,          -- user id, nome da automação, script...
   note            text,                   -- anotação legível para o usuário
   metadata        jsonb,                  -- dados técnicos da automação
-  created_at      timestamptz not null default now()
+  created_at      timestamptz not null default now(),
+  due_date        date,                   -- RF18: data da etapa (prazo de teste, dia da entrevista)
+  due_time        time(0),                -- RF18: horário opcional, hora local de America/Sao_Paulo
+  constraint events_due_time_needs_date check (due_time is null or due_date is not null)
 );
 
 create index on events (application_id, created_at desc);
 ```
+
+- **`due_date` / `due_time` (RF18):** a data da etapa que a mudança de status começa. O "prazo exibido" na lista é calculado na consulta a partir do evento mais recente, nunca gravado em `applications`. Editar essa data não cria evento nem muda `last_event_at`.
 
 - **`note`:** texto para humanos ("Entrevista marcada pra 05/12 com o gestor").
 - **`metadata`:** dados para máquinas (ID de mensagem para idempotência, modelo usado etc.).
@@ -487,13 +499,14 @@ Todos os endpoints exigem sessão (guard global do Better Auth), exceto `/auth/*
 | `*` | `/auth/*` | Rotas do Better Auth |
 | `POST` | `/extract` | `{ url, text? }` → `{ data: JobData, source, externalId, text }`. A URL é sempre obrigatória; com `text`, o fetch é pulado. **Não salva** |
 | `POST` | `/applications` | Salva a candidatura revisada; cria o evento inicial. Aceita `contacts: [{ name, role, email, linkedinUrl, notes }]`, salvos na mesma transação |
-| `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365), `q` (busca, até 200 caracteres; só as 10 primeiras palavras contam; cada palavra casa como trecho, sem diferenciar maiúsculas, com empresa, cargo, local, notas ou um item da stack). → `{ applications: [{ id, company, title, status, deadline, remote, url, lastEventAt, stale, expired, savedByAi }] }`, na ordenação padrão do RF05 (`savedByAi`: vaga salva pelo MCP, RF17). Query inválida: `400 { reason: 'invalid_body' }` |
+| `GET` | `/applications` | Query: `status` (separados por vírgula), `hideStale` (`1`: esconde stale e expired), `deadlineWithin` (dias, 1–365; filtra pelo prazo exibido do RF18: `deadline` nas `saved`, `due_date` do evento mais recente nas ativas), `q` (busca, até 200 caracteres; só as 10 primeiras palavras contam; cada palavra casa como trecho, sem diferenciar maiúsculas, com empresa, cargo, local, notas ou um item da stack). → `{ applications: [{ id, company, title, status, deadline, step, remote, url, lastEventAt, stale, expired, savedByAi }] }`, na ordenação padrão do RF05 (`savedByAi`: vaga salva pelo MCP, RF17; `step: { date, time } \| null`: data do evento mais recente, só em `applied`/`in_process`/`interview`/`offer`, RF18). Query inválida: `400 { reason: 'invalid_body' }` |
 | `GET` | `/activity` | `{ from, to, days: [{ date, count }] }`: mudanças de status (`from_status is not null`) mais tarefas concluídas (`done_at`, RF16) por dia (`YYYY-MM-DD` em `America/Sao_Paulo`) das 52 semanas até hoje (`from` é um domingo, `to` é hoje), só os dias com `count > 0`. Agregado no SQL (`union all` + `group by`) sobre `events` das candidaturas do usuário e `todos` (as escondidas também) |
 | `GET` | `/activity/:date` | `{ events: [{ id, createdAt, fromStatus, toStatus, application: { id, company, title } }], todos: [{ id, title, doneAt }] }`: as mudanças de status e as tarefas concluídas (RF16) do dia, cada lista da mais recente à mais antiga (o front mistura por hora). `:date` inválido: `400 { reason: 'invalid_body' }`; um dia sem eventos dá lista vazia |
 | `GET` | `/applications/:id` | `{ application, events }`: detalhes, `rawText` (o texto salvo da vaga), `stale`/`expired` e a timeline, do evento mais recente ao mais antigo (sem `metadata`), `contacts` (por `created_at`) e `latestReview: { id, verdict, score, createdAt } \| null` e `experiments` (os ativos mais os encerrados em que a vaga está, cada um com `variants` e o `variantId` atribuído ou `null`). Carregado ao expandir a linha |
 | `DELETE` | `/applications/:id` | `204` (RF15); leva eventos e atribuições (`on delete cascade`; contatos e avaliações, do RF12/RF13, precisam ter a FK com `on delete cascade`) |
-| `PATCH` | `/applications/:id` | Edita campos (empresa, cargo, notas...). Não muda status. Ainda não implementado (nenhum RF exige) |
-| `POST` | `/applications/:id/transitions` | `{ to, note?, assignments? }` (nota até 10000 caracteres; `assignments: [{ experimentId, variantId }]`, até 20) → `201 { event }`, via `transition()`, que grava as atribuições na mesma transação |
+| `PATCH` | `/applications/:id` | `{ deadline: 'YYYY-MM-DD' \| null }` → `{ application: { id, deadline } }` (RF18). Schema `strict`: outro campo → `400 invalid_body`. Não muda status nem `last_event_at`. Editar os outros campos (empresa, cargo, notas...) ainda não existe |
+| `POST` | `/applications/:id/transitions` | `{ to, note?, assignments?, dueDate?, dueTime? }` (nota até 10000 caracteres; `assignments: [{ experimentId, variantId }]`, até 20; `dueDate` `YYYY-MM-DD` e `dueTime` `HH:MM`, que exige `dueDate`, RF18) → `201 { event }`, via `transition()`, que grava as atribuições na mesma transação. Os eventos (aqui e no `GET /:id`) trazem `dueDate` e `dueTime` |
+| `PATCH` | `/applications/:id/events/:eventId` | `{ dueDate: 'YYYY-MM-DD' \| null, dueTime?: 'HH:MM' \| null }` → `{ event }` (RF18). `dueDate: null` limpa os dois; sem `dueTime`, grava sem horário. Só eventos com `from_status`. Não cria evento e não muda status nem `last_event_at`. `404 application_not_found` / `404 event_not_found` (inexistente, de outra candidatura ou o inicial) / `400 invalid_body` |
 | `POST` | `/applications/:id/contacts` | `{ name?, role?, email?, linkedinUrl?, notes? }` → `201 { contact }` |
 | `PATCH` | `/contacts/:id` | Mesmos campos, parciais → `{ contact }` |
 | `DELETE` | `/contacts/:id` | `204` |
@@ -846,9 +859,11 @@ transition(
   appId: number,
   to: Status,
   actor: Actor,
-  opts?: { note?: string; metadata?: object },
+  opts?: { note?: string; metadata?: object; dueDate?: string; dueTime?: string },
 ): Promise<Event>
 ```
+
+`dueDate`/`dueTime` (RF18) vão para o evento inserido. Editar depois a data de uma etapa (`PATCH /applications/:id/events/:eventId`) **não** é uma transição: muda só `due_date`/`due_time` do evento, sem criar evento nem escrever `status` ou `last_event_at`.
 
 Responsabilidades (numa transação):
 1. Validar a transição contra `TRANSITIONS`.
@@ -903,9 +918,9 @@ Visual: [design system](design-system.md) (tokens, componentes e mocks das telas
 ### Lista de candidaturas
 
 - **TanStack Table** + **shadcn/ui**.
-- Colunas: empresa, cargo, status (badge colorido), prazo, modelo de trabalho, última atualização. Badges extras para `stale` ("sem resposta") e `expired`. Vagas salvas pelo MCP (RF17) têm um ícone de robô depois da empresa ("Salva via IA").
+- Colunas: empresa, cargo, status (badge colorido), prazo, modelo de trabalho, última atualização. A coluna "Prazo" mostra o prazo exibido do RF18 (o da vaga nas `saved`, a data e o horário da etapa atual nas ativas, nada nas `rejected`), com destaque de "em breve" em qualquer status. Badges extras para `stale` ("sem resposta") e `expired`. Vagas salvas pelo MCP (RF17) têm um ícone de robô depois da empresa ("Salva via IA").
 - **Linha expansível** (`getRowCanExpand` + `<tr>` extra com `colSpan`), com layout livre:
-  - Esquerda: detalhes (stack, contrato, local, link da vaga, notas), o texto da vaga recolhível e a ação de mudar status: select só com as transições válidas, anotação opcional e "Salvar" (não há desfazer).
+  - Esquerda: detalhes (stack, contrato, local, link da vaga, notas), o texto da vaga recolhível e a ação de mudar status: select só com as transições válidas, anotação opcional, data e horário da etapa opcionais (RF18) e "Salvar" (não há desfazer). O "Prazo da vaga" aparece sempre nos detalhes, editável por um lápis.
   - Direita: timeline vertical do histórico.
   - **Contatos** (nos detalhes): cada um com nome, cargo, email (`mailto:`) e LinkedIn (nova aba, `rel="noopener noreferrer"`). Editar e remover ficam inline, e "Adicionar contato" abre o mesmo mini-formulário.
   - **Experimentos** (nos detalhes): um select de variante por experimento, que salva ao mudar. No formulário de status, os experimentos ativos da etapa escolhida ganham um select opcional.
@@ -947,6 +962,7 @@ Visual: [design system](design-system.md) (tokens, componentes e mocks das telas
 ```
 
 - Status, tempo relativo (data exata no hover), ícone por `actor_type` (pessoa vs. robô), nome do ator e nota.
+- RF18: cada mudança de status mostra a data da etapa ("25/01/2027" ou "23/12/2026 às 14:00") e um lápis para adicionar, editar ou remover essa data inline. O evento inicial não tem lápis. Salvar recarrega os detalhes e a lista (`router.refresh()`).
 - `metadata` não aparece (nem é enviada ao front). Um "ver detalhes" fica para quando houver automações.
 
 ### Importação
