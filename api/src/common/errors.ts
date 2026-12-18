@@ -105,6 +105,13 @@ export class ApplicationNotFoundError extends DomainError {
   readonly reason = 'application_not_found';
 }
 
+// RF18: missing, in another application (or another user's), or the initial
+// event, whose date is the job deadline. All answer 404.
+export class EventNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'event_not_found';
+}
+
 // Not in TRANSITIONS, the status changed meanwhile, or a non-user actor tried
 // to undo a decision the user made. The message is for logs only.
 export class InvalidTransitionError extends DomainError {
