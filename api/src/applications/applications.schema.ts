@@ -45,6 +45,16 @@ export const ListApplicationsQuerySchema = z.object({
     .transform((value) => value === '1' || value === 'true'),
   // Deadline between today and today + N days, any status.
   deadlineWithin: z.coerce.number().int().min(1).max(365).optional(),
+  // Free-text search; each whitespace-separated term must match some field.
+  // Extra terms are dropped rather than rejected, so a long paste never
+  // breaks the list.
+  q: z
+    .string()
+    .max(200)
+    .optional()
+    .transform((value) =>
+      [...new Set(value?.toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 10),
+    ),
 });
 
 export type ListApplicationsQuery = z.infer<typeof ListApplicationsQuerySchema>;

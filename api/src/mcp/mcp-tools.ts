@@ -34,6 +34,7 @@ export function buildMcpServer(key: McpKeyIdentity, { applications, resolver }: 
         const { applications: rows } = await applications.list(key.userId, {
           status: ['saved'],
           hideStale: true,
+          q: [],
         });
         const jobs = rows.map(({ id, company, title, deadline, remote, url, savedByAi }) => ({
           id,

@@ -7,6 +7,17 @@ export type ApplicationFilters = {
   deadlineSoon: boolean;
   // Hides stale and expired applications.
   hideStale: boolean;
+  // Free-text search over company, title, stack, location and notes.
+  q: string;
+};
+
+export const SEARCH_MAX_LENGTH = 200;
+
+export const EMPTY_FILTERS: ApplicationFilters = {
+  status: [],
+  deadlineSoon: false,
+  hideStale: false,
+  q: '',
 };
 
 export const DEADLINE_SOON_DAYS = 7;
@@ -24,6 +35,7 @@ export function parseFilters(params: SearchParams): ApplicationFilters {
     status: [...new Set(status)],
     deadlineSoon: first(params.deadline) === 'soon',
     hideStale: first(params.hideStale) === '1',
+    q: (first(params.q) ?? '').trim().slice(0, SEARCH_MAX_LENGTH),
   };
 }
 
@@ -33,6 +45,7 @@ export function filtersToSearch(filters: ApplicationFilters): string {
   if (filters.status.length > 0) params.set('status', filters.status.join(','));
   if (filters.deadlineSoon) params.set('deadline', 'soon');
   if (filters.hideStale) params.set('hideStale', '1');
+  if (filters.q) params.set('q', filters.q);
   const search = params.toString();
   return search ? `?${search}` : '';
 }
@@ -43,10 +56,11 @@ export function filtersToApiSearch(filters: ApplicationFilters): string {
   if (filters.status.length > 0) params.set('status', filters.status.join(','));
   if (filters.deadlineSoon) params.set('deadlineWithin', String(DEADLINE_SOON_DAYS));
   if (filters.hideStale) params.set('hideStale', '1');
+  if (filters.q) params.set('q', filters.q);
   const search = params.toString();
   return search ? `?${search}` : '';
 }
 
 export function hasFilters(filters: ApplicationFilters): boolean {
-  return filters.status.length > 0 || filters.deadlineSoon || filters.hideStale;
+  return filters.status.length > 0 || filters.deadlineSoon || filters.hideStale || filters.q !== '';
 }
