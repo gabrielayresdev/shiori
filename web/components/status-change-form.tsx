@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { FormField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -46,10 +47,11 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(TransitionFormSchema),
-    defaultValues: { note: '' },
+    defaultValues: { note: '', dueDate: '', dueTime: '' },
   });
   const ids = { to: `status-to-${applicationId}`, note: `status-note-${applicationId}` };
   const items = TRANSITIONS[current].map((to) => ({
@@ -57,6 +59,7 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
     label: transitionLabel(current, to),
   }));
   const chosen = useWatch({ control, name: 'to' });
+  const dueDate = useWatch({ control, name: 'dueDate' });
   const staged = chosen
     ? experiments.filter((e) => e.status === 'active' && crossesStage(current, chosen, e.stage))
     : [];
@@ -80,6 +83,8 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
           to: values.to,
           ...(values.note ? { note: values.note } : {}),
           ...(assignments.length > 0 ? { assignments } : {}),
+          ...(values.dueDate ? { dueDate: values.dueDate } : {}),
+          ...(values.dueDate && values.dueTime ? { dueTime: values.dueTime } : {}),
         }),
       });
     } catch {
@@ -97,7 +102,7 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
       if (json.reason === 'invalid_transition' || json.reason === 'invalid_assignment') onChanged();
       return;
     }
-    reset({ note: '' });
+    reset({ note: '', dueDate: '', dueTime: '' });
     setVariants({});
     onChanged();
     // The list re-sorts and re-filters on the server (the row may move or leave).
@@ -189,6 +194,29 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
           {...register('note')}
         />
         {errors.note && <p className="text-sm text-destructive">{errors.note.message}</p>}
+      </div>
+      {/* RF18: the date of the step this change starts. */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField
+          id={`status-due-date-${applicationId}`}
+          label="Data da etapa (opcional)"
+          type="date"
+          hint="Prazo de um teste, dia de uma entrevista…"
+          error={errors.dueDate?.message}
+          {...register('dueDate', {
+            onChange: (event: { target: { value: string } }) => {
+              if (!event.target.value) setValue('dueTime', '');
+            },
+          })}
+        />
+        <FormField
+          id={`status-due-time-${applicationId}`}
+          label="Horário (opcional)"
+          type="time"
+          disabled={!dueDate}
+          error={errors.dueTime?.message}
+          {...register('dueTime')}
+        />
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">

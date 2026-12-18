@@ -12,6 +12,8 @@ export const STATUSES = [
 export const SENIORITIES = ['intern', 'junior', 'mid', 'senior'] as const;
 export const CONTRACTS = ['clt', 'pj', 'internship', 'temporary', 'other'] as const;
 export const REMOTES = ['remote', 'hybrid', 'onsite'] as const;
+// RF18: statuses whose shown deadline is the current step's date.
+export const STEP_STATUSES = ['applied', 'in_process', 'interview', 'offer'] as const;
 
 export type Status = (typeof STATUSES)[number];
 export type Seniority = (typeof SENIORITIES)[number];
@@ -49,6 +51,8 @@ export type ApplicationListItem = {
   remote: Remote | null;
   url: string;
   lastEventAt: string;
+  // RF18: the latest event's date (and HH:MM time), only for STEP_STATUSES.
+  step: { date: string; time: string | null } | null;
   stale: boolean;
   expired: boolean;
   // RF17: saved through the MCP server (initial event by actor 'mcp').
@@ -77,7 +81,20 @@ export type TimelineEvent = {
   actorName: string;
   note: string | null;
   createdAt: string;
+  // RF18: step date (YYYY-MM-DD) and wall-clock time (HH:MM), both optional.
+  dueDate: string | null;
+  dueTime: string | null;
 };
+
+export type Due = { date: string; time: string | null };
+
+// RF18: the deadline the list shows. saved: the job deadline; the active
+// statuses: the current step's date; rejected: none.
+export function shownDeadline(app: ApplicationListItem): Due | null {
+  if (app.status === 'saved') return app.deadline ? { date: app.deadline, time: null } : null;
+  if ((STEP_STATUSES as readonly Status[]).includes(app.status)) return app.step;
+  return null;
+}
 
 // GET /api/applications/:id `application` (RF06).
 export type ApplicationDetail = {
@@ -105,17 +122,31 @@ export type ApplicationDetail = {
 // Max length of a transition note (same as the API).
 export const MAX_TRANSITION_NOTE = 10_000;
 
-// Status change form (RF07).
-export const TransitionFormSchema = z.object({
-  to: z.enum(STATUSES, 'Escolha o novo status.'),
-  note: z
-    .string()
-    .trim()
-    .max(
-      MAX_TRANSITION_NOTE,
-      `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE.toLocaleString('pt-BR')} caracteres.`,
-    ),
-});
+// RF18: native <input type="date"> / <input type="time"> values; '' is empty.
+export const DueDateField = z.union([z.iso.date('Data inválida.'), z.literal('')]);
+export const DueTimeField = z.union([
+  z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido.'),
+  z.literal(''),
+]);
+
+// Status change form (RF07; step date RF18).
+export const TransitionFormSchema = z
+  .object({
+    to: z.enum(STATUSES, 'Escolha o novo status.'),
+    note: z
+      .string()
+      .trim()
+      .max(
+        MAX_TRANSITION_NOTE,
+        `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE.toLocaleString('pt-BR')} caracteres.`,
+      ),
+    dueDate: DueDateField,
+    dueTime: DueTimeField,
+  })
+  .refine((values) => !values.dueTime || values.dueDate, {
+    path: ['dueTime'],
+    message: 'Informe a data para usar um horário.',
+  });
 
 export type TransitionForm = z.infer<typeof TransitionFormSchema>;
 

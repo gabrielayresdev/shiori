@@ -3,7 +3,7 @@ import { type Status, STATUSES } from '@/lib/job-data';
 // RF05 filters, kept in the URL of the home page and forwarded to the API.
 export type ApplicationFilters = {
   status: Status[];
-  // Deadline in the next 7 days, any status.
+  // Shown deadline (job deadline or, RF18, step date) in the next 7 days.
   deadlineSoon: boolean;
   // Hides stale and expired applications.
   hideStale: boolean;
