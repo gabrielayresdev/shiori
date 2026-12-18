@@ -1,19 +1,26 @@
 'use client';
 
+import { SearchIcon } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
-import { useOptimistic, useTransition } from 'react';
+import { useEffect, useOptimistic, useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   type ApplicationFilters,
   DEADLINE_SOON_DAYS,
+  EMPTY_FILTERS,
   filtersToSearch,
   hasFilters,
+  SEARCH_MAX_LENGTH,
 } from '@/lib/applications-filters';
 import { type Status, STATUSES } from '@/lib/job-data';
 import { STATUS_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
+
+// Wait for a pause in typing before reloading the list.
+const SEARCH_DEBOUNCE_MS = 300;
 
 // Same hue as each status pill's text.
 const STATUS_DOT_CLASS: Record<Status, string> = {
@@ -33,6 +40,19 @@ export function ApplicationsFilters({ filters: current }: { filters: Application
   // Shows each click at once and lets the next click build on it while the
   // server render for the previous one is still pending.
   const [filters, setFilters] = useOptimistic(current);
+  // What is typed; it reaches the URL after a pause.
+  const [search, setSearch] = useState(current.q);
+  // The last q this box sent to the URL, to tell its own navigations apart
+  // from outside ones (nav link, back button), which reset the box.
+  const [appliedQ, setAppliedQ] = useState(current.q);
+  const [prevQ, setPrevQ] = useState(current.q);
+  if (current.q !== prevQ) {
+    setPrevQ(current.q);
+    if (current.q !== appliedQ) {
+      setAppliedQ(current.q);
+      setSearch(current.q);
+    }
+  }
 
   function apply(next: ApplicationFilters) {
     startTransition(() => {
@@ -49,10 +69,43 @@ export function ApplicationsFilters({ filters: current }: { filters: Application
     apply({ ...filters, status: STATUSES.filter((value) => selected.includes(value)) });
   }
 
+  useEffect(() => {
+    const q = search.trim();
+    if (q === filters.q) return;
+    const timer = setTimeout(() => {
+      setAppliedQ(q);
+      apply({ ...filters, q });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // apply only reads router/pathname, which are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, filters]);
+
+  function clearAll() {
+    setSearch('');
+    setAppliedQ('');
+    apply(EMPTY_FILTERS);
+  }
+
   const noStatus = filters.status.length === 0;
 
   return (
     <div className="grid gap-3" aria-busy={pending}>
+      <div className="relative max-w-md">
+        <SearchIcon
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          maxLength={SEARCH_MAX_LENGTH}
+          placeholder="Buscar por empresa, cargo, tecnologia, local…"
+          aria-label="Buscar candidaturas"
+          className="pl-8"
+        />
+      </div>
       {/* Several statuses can be on at once (RF05); "Todas" clears them. */}
       <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar por status">
         <button
@@ -101,7 +154,7 @@ export function ApplicationsFilters({ filters: current }: { filters: Application
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => apply({ status: [], deadlineSoon: false, hideStale: false })}
+            onClick={clearAll}
           >
             Limpar filtros
           </Button>

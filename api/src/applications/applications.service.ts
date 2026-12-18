@@ -92,6 +92,7 @@ export class ApplicationsService {
       const today = todayInAppTz(now);
       and.push({ deadline: { gte: today, lte: addDays(today, query.deadlineWithin) } });
     }
+    if (query.q.length > 0) and.push({ id: { in: await this.searchIds(userId, query.q) } });
 
     const rows = await this.prisma.application.findMany({
       where: { AND: and },
@@ -116,6 +117,25 @@ export class ApplicationsService {
       ...flags(row, now),
     }));
     return { applications };
+  }
+
+  // RF05 search: ids of the user's applications where every term matches
+  // (case-insensitive substring) the company, title, location, notes or a
+  // stack item. Raw SQL because Prisma can't do a substring match on an array.
+  private async searchIds(userId: string, terms: string[]): Promise<number[]> {
+    const conditions = terms.map((term) => {
+      const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+      return Prisma.sql`(
+        company ILIKE ${pattern} OR title ILIKE ${pattern}
+        OR location ILIKE ${pattern} OR notes ILIKE ${pattern}
+        OR EXISTS (SELECT 1 FROM unnest(stack) AS item WHERE item ILIKE ${pattern})
+      )`;
+    });
+    const rows = await this.prisma.$queryRaw<{ id: number }[]>`
+      SELECT id FROM applications
+      WHERE user_id = ${userId} AND ${Prisma.join(conditions, ' AND ')}
+    `;
+    return rows.map((row) => row.id);
   }
 
   // RF06: details, the saved job text and the timeline, newest event first.
