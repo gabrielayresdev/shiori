@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
+import { BookmarkletCard } from '@/components/bookmarklet-card';
 import { ChangePasswordForm } from '@/components/change-password-form';
 import { LlmSettingsForm } from '@/components/llm-settings-form';
 import { McpKeysCard } from '@/components/mcp-keys-card';
@@ -28,6 +29,18 @@ export default function SettingsPage() {
           <Suspense fallback={<p className="text-sm text-muted-foreground">Carregando…</p>}>
             <LlmSettingsSection />
           </Suspense>
+        </CardContent>
+      </Card>
+      <Card className="max-w-md">
+        <CardHeader>
+          <CardTitle>Importar pelo navegador</CardTitle>
+          <CardDescription>
+            Alguns sites, como o Glassdoor, bloqueiam a leitura automática. Este botão lê a vaga na
+            sua própria aba e a envia para a importação.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BookmarkletCard />
         </CardContent>
       </Card>
       <Card className="max-w-md">

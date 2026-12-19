@@ -124,6 +124,9 @@ export const REMOTE_LABEL: Record<Remote, string> = {
 
 export const EXTRACT_ERROR_LABEL: Record<string, string> = {
   invalid_url: 'Link inválido. Confira o endereço da vaga.',
+  // Not from the API: /import opened with #url=…&text=… (the bookmarklet, or
+  // any site that links there, so the message doesn't vouch for the source).
+  handoff: 'Texto recebido por um link de importação. Confira o link e o texto antes de clicar em Extrair dados.',
   blocked: 'O site bloqueou a leitura automática. Cole o texto da vaga abaixo.',
   empty: 'Não deu para ler a vaga nesta página (ela depende de JavaScript). Cole o texto abaixo.',
   not_found:
