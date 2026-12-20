@@ -1,0 +1,34 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # One group so api and web always move to the same Node image (CLAUDE.md).
+  - package-ecosystem: docker
+    directories: [/api, /web]
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups:
+      node-image:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /api
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups:
+      api-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups:
+      web-minor-patch:
+        update-types: [minor, patch]

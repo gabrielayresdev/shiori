@@ -1104,7 +1104,7 @@ volumes:
 
 ### Containers
 
-- Imagem base **fixa numa versão corrigida do Node**, com rebuild periódico (Renovate/Dependabot para a imagem base). Atualizar dependências não substitui atualizar o runtime.
+- Imagem base **fixa numa versão corrigida do Node**, com rebuild periódico (Dependabot para a imagem base, ver [CI/CD](#cicd)). Atualizar dependências não substitui atualizar o runtime.
 - Contexto: a Node2Shell (CVE-2026-111497, RCE no decoder Brotli do Node, corrigida em 22.23.4 / 24.22.1 / 26.12.1) é diretamente relevante, porque o fetcher genérico baixa e descomprime respostas de URLs arbitrárias.
 - `USER node` (não root), `read_only: true`, `cap_drop: [ALL]`, sem `--privileged`, **nunca montar `docker.sock`**, sem bind mounts de pastas do host.
 - **Modelo de ameaça aceito:** o container protege a VPS e as outras aplicações; ele **não** protege o próprio app e o que ele alcança (env, banco, chaves). Por isso, credenciais com escopo mínimo são tão importantes quanto o container. O risco residual de escape via falha de kernel é aceito, com o kernel da VPS mantido atualizado.
@@ -1125,6 +1125,16 @@ volumes:
 - Updates automáticos de segurança do SO (`unattended-upgrades`).
 - Serviços do host escutando apenas em `127.0.0.1`.
 - **Backup:** cron no host com `docker compose exec postgres pg_dump` enviando o arquivo **para fora da VPS**.
+
+### CI/CD
+
+Plano e decisões em [`docs/ci-cd.md`](ci-cd.md).
+
+- **CI** (GitHub Actions, `ci.yml`) em cada push e PR para `develop` e `main`: lint e build de `web` e `api`, `docker build` das imagens e Gitleaks. Actions fixadas por SHA, `permissions: contents: read`, nunca `pull_request_target`.
+- **CD** (`deploy.yml`) em cada push em `main`, depois do CI: SSH na VPS com uma chave restrita a um comando fixo (`deploy/deploy.sh`), sem shell. O job manda o SHA que o CI testou, e o script só faz checkout de um commit que esteja em `main`. Os secrets ficam no Environment `production`, restrito a `main`, e os env do app continuam só na VPS.
+- O `deploy/deploy.sh` faz um `pg_dump` antes do migrate (guarda os 10 últimos em `backups/`), builda as imagens na VPS e só então sobe os containers. Se o build falhar, a versão antiga continua no ar. Depois o job chama `/api/health` (rota anônima do `api` que faz `SELECT 1`) até receber resposta.
+- **Rollback** manual: `deploy/deploy.sh <sha-bom>` e, se a migration não for compatível, restaurar o dump.
+- **Dependabot** semanal (Actions, imagem do Node e npm) com PRs para `develop`. Os Dockerfiles escrevem a imagem direto no `FROM`, porque o Dependabot ignora `FROM ${ARG}`.
 
 ---
 
