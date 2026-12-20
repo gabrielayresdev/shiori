@@ -20,3 +20,6 @@ coverage/
 
 # Python bytecode (Claude hook scripts)
 __pycache__/
+
+# Database dumps written by deploy/deploy.sh on the VPS
+backups/
