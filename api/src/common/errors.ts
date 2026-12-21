@@ -143,3 +143,16 @@ export class InvalidMcpKeyError extends DomainError {
   readonly status = HttpStatus.UNAUTHORIZED;
   readonly reason = 'invalid_mcp_key';
 }
+
+// RF12. Missing, or its application is another user's: both answer 404.
+export class ContactNotFoundError extends DomainError {
+  readonly status = HttpStatus.NOT_FOUND;
+  readonly reason = 'contact_not_found';
+}
+
+// RF12: a PATCH that would leave a contact with no name, email or LinkedIn.
+// Same reason as a body rejected by Zod. The message is for logs only.
+export class InvalidContactError extends DomainError {
+  readonly status = HttpStatus.BAD_REQUEST;
+  readonly reason = 'invalid_body';
+}

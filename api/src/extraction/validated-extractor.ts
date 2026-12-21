@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ExtractionFailedError } from '../common/errors.js';
+import { isValidEmail, normalizeLinkedinUrl } from '../applications/contacts.schema.js';
 import { truncateText } from '../common/text.js';
 import { dedupeStack, type JobData, JobDataSchema } from './job-data.schema.js';
 import {
@@ -61,6 +62,36 @@ function truncateNotes(notes: string): string {
   return `${lastBreak > 0 ? cut.slice(0, lastBreak) : cut}\n…`;
 }
 
+const MAX_CONTACTS = 5;
+
+// RF12: what the form couldn't save becomes null (a bad email, a URL that isn't
+// LinkedIn), and a contact left with no name, email or LinkedIn is dropped,
+// instead of failing the whole extraction.
+function normalizeContacts(contacts: JobData['contacts']): JobData['contacts'] {
+  const blank = (value: string | null, max: number) =>
+    value?.trim() ? truncateText(value.trim(), max) : null;
+  const seen = new Set<string>();
+  return contacts
+    .map((contact) => {
+      const email = contact.email?.trim() ?? '';
+      const linkedin = contact.linkedinUrl?.trim() ?? '';
+      return {
+        name: blank(contact.name, 200),
+        role: blank(contact.role, 200),
+        email: email && isValidEmail(email) ? email : null,
+        linkedinUrl: linkedin ? normalizeLinkedinUrl(linkedin) : null,
+      };
+    })
+    .filter((contact) => {
+      if (!contact.name && !contact.email && !contact.linkedinUrl) return false;
+      const key = JSON.stringify(contact).toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_CONTACTS);
+}
+
 function normalize(data: JobData): JobData {
   const blank = (value: string | null, max: number) =>
     value?.trim() ? truncateText(value.trim(), max) : null;
@@ -79,5 +110,6 @@ function normalize(data: JobData): JobData {
         truncateText(item.replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s*,\s*/g, ' / '), 50),
       ),
     ).slice(0, 30),
+    contacts: normalizeContacts(data.contacts),
   };
 }

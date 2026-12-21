@@ -127,6 +127,8 @@ model Application {
   lastEventAt        DateTime             @default(now()) @map("last_event_at") @db.Timestamptz(3)
   createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz
   events             Event[]
+  // RF12: recruiters and other people named for this job.
+  contacts           Contact[]
   // RF14: at most one variant per experiment.
   experimentVariants ApplicationVariant[]
 
@@ -148,6 +150,25 @@ model Event {
 
   @@index([applicationId, createdAt(sort: Desc)])
   @@map("events")
+}
+
+// RF12. No user_id: ownership comes from the application. "At least a name,
+// an email or a LinkedIn" and the field limits are checked by Zod and the
+// service (applications/contacts.*), not here.
+model Contact {
+  id            Int         @id @default(autoincrement())
+  applicationId Int         @map("application_id")
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  name          String?
+  role          String?
+  email         String?
+  // Only https://linkedin.com or a subdomain of it.
+  linkedinUrl   String?     @map("linkedin_url")
+  notes         String?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([applicationId])
+  @@map("contacts")
 }
 
 model Todo {
