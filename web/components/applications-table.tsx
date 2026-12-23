@@ -134,6 +134,8 @@ export function ApplicationsTable({ applications, now }: Props) {
     data: applications,
     getRowId: (app) => String(app.id),
     getRowCanExpand: () => true,
+    // A router.refresh() brings new data: keep the open row and its unsaved text.
+    autoResetExpanded: false,
   });
   const rows = table.getRowModel().rows;
   const today = todayInAppTz(now);
