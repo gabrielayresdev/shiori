@@ -1,14 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { Session, type UserSession } from '@thallesp/nestjs-better-auth';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import {
   ApplicationIdSchema,
   type CreateApplication,
   CreateApplicationSchema,
+  EventIdSchema,
   type ListApplicationsQuery,
   ListApplicationsQuerySchema,
   type TransitionBody,
   TransitionSchema,
+  type UpdateApplication,
+  UpdateApplicationSchema,
+  type UpdateEventDue,
+  UpdateEventDueSchema,
 } from './applications.schema.js';
 import { ApplicationsService } from './applications.service.js';
 
@@ -40,6 +45,27 @@ export class ApplicationsController {
     return this.applications.findOne(session.user.id, id);
   }
 
+  // RF18: only the job deadline.
+  @Patch(':id')
+  updateDeadline(
+    @Session() session: UserSession,
+    @Param('id', new ZodValidationPipe(ApplicationIdSchema)) id: number,
+    @Body(new ZodValidationPipe(UpdateApplicationSchema)) body: UpdateApplication,
+  ) {
+    return this.applications.updateDeadline(session.user.id, id, body);
+  }
+
+  // RF18: a step's date, without changing the status.
+  @Patch(':id/events/:eventId')
+  updateEventDue(
+    @Session() session: UserSession,
+    @Param('id', new ZodValidationPipe(ApplicationIdSchema)) id: number,
+    @Param('eventId', new ZodValidationPipe(EventIdSchema)) eventId: number,
+    @Body(new ZodValidationPipe(UpdateEventDueSchema)) body: UpdateEventDue,
+  ) {
+    return this.applications.updateEventDue(session.user.id, id, eventId, body);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   async remove(
@@ -60,7 +86,13 @@ export class ApplicationsController {
       id,
       body.to,
       { type: 'user', name: userId },
-      { note: body.note, assignments: body.assignments, userId },
+      {
+        note: body.note,
+        assignments: body.assignments,
+        dueDate: body.dueDate,
+        dueTime: body.dueTime,
+        userId,
+      },
     );
     return { event };
   }

@@ -10,6 +10,9 @@ export type NewEvent = {
   // Portuguese: shown to the user in the timeline.
   note?: string;
   metadata?: Prisma.InputJsonValue;
+  // RF18: step date and time (`@db.Date` / `@db.Time` shapes); time needs date.
+  dueDate?: Date;
+  dueTime?: Date;
   // Defaults to now(); transition() passes the instant it wrote to last_event_at.
   createdAt?: Date;
 };

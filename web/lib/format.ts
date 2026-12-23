@@ -26,6 +26,11 @@ export function formatDate(date: string): string {
   return `${day}/${month}/${year}`;
 }
 
+// RF18: a step date, "25/01/2027" or "23/12/2026 às 14:00".
+export function formatDue(date: string, time: string | null): string {
+  return time ? `${formatDate(date)} às ${time}` : formatDate(date);
+}
+
 // Today in APP_TIME_ZONE as YYYY-MM-DD.
 export function todayInAppTz(now: number): string {
   return new Intl.DateTimeFormat('en-CA', {
