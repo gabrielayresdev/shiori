@@ -17,6 +17,10 @@ import { extractErrorMessage } from '@/lib/labels';
 const PASTE_REASONS = new Set(['blocked', 'empty', 'not_found', 'unreachable']);
 const SETTINGS_REASONS = new Set(['llm_not_configured', 'invalid_api_key', 'llm_config_invalid']);
 
+// Same limit as the API. Checked on submit, not with maxLength: the browser
+// would cut a pasted link and could lose the job id.
+const MAX_URL = 2048;
+
 type State =
   | { kind: 'url' }
   | { kind: 'loading'; pasted: boolean }
@@ -36,6 +40,11 @@ export function ImportFlow() {
   const handoffRead = useRef(false);
 
   async function extract(jobUrl: string, text?: string) {
+    if (jobUrl.trim().length > MAX_URL) {
+      const message = extractErrorMessage({ reason: 'url_too_long' });
+      setState({ kind: 'error', message, pasted: !!text });
+      return;
+    }
     setState({ kind: 'loading', pasted: !!text });
     let res: Response;
     try {
@@ -95,7 +104,7 @@ export function ImportFlow() {
     setUrl(handoff.url);
     if (handoff.text) {
       setPastedText(handoff.text);
-      setState({ kind: 'paste', reason: 'handoff' });
+      setState({ kind: 'paste', reason: handoff.url ? 'handoff' : 'handoff_no_url' });
     }
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
@@ -115,7 +124,7 @@ export function ImportFlow() {
 
   function onPasteSubmit(event: FormEvent) {
     event.preventDefault();
-    // The URL can be empty after a handoff whose link was too long.
+    // The URL can be empty after a handoff: link too long, or a search page.
     if (!url.trim() || !pastedText.trim()) return;
     void extract(url, pastedText.trim());
   }
@@ -143,7 +152,6 @@ export function ImportFlow() {
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             disabled={!urlEditable}
-            maxLength={2048}
             required
           />
           {urlLocked ? (

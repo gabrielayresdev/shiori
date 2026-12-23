@@ -44,11 +44,20 @@ function sendToShiori(origin: string, maxText: number) {
     .slice(0, maxText);
 
   // Glassdoor links carry kilobytes of tracking params: the path and the job
-  // id are enough. Any other URL goes as is, unless it is too long to import.
+  // id are enough. Without an id (a search page), the URL is the same for every
+  // job opened there, so it goes empty and the user pastes the job's link.
+  // Any other URL goes as is, unless it is too long to import.
   let url = location.href;
-  const jobId = new URLSearchParams(location.search).get('jl');
-  if (/(^|\.)glassdoor\./.test(location.hostname) && jobId) {
-    url = location.origin + location.pathname + '?jl=' + encodeURIComponent(jobId);
+  // Same hosts as GLASSDOOR_HOST in the API's glassdoor.fetcher.ts.
+  const glassdoorHost =
+    /(^|\.)glassdoor\.(com|com\.br|com\.au|com\.ar|com\.mx|co\.uk|co\.in|ca|de|fr|es|it|nl|be|at|ch|ie|sg|co\.nz|nz|com\.hk)$/;
+  if (glassdoorHost.test(location.hostname)) {
+    const params = new URLSearchParams(location.search);
+    const param = params.has('jl') ? 'jl' : 'jobListingId';
+    const jobId = params.get(param) || '';
+    url = /^\d{5,}$/.test(jobId)
+      ? location.origin + location.pathname + '?' + param + '=' + jobId
+      : '';
   }
   if (url.length > 2048) url = '';
 
