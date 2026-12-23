@@ -14,6 +14,17 @@ export const JobDataSchema = z.object({
   // Portuguese summary of what the other fields don't hold (salary, benefits,
   // requirements, hiring process...). Pre-fills the form's notes.
   notes: z.string().nullable(),
+  // RF12: people or addresses the posting names for this job. Cleaned in
+  // ValidatedJobExtractor (bad email or non-LinkedIn URL → null); the user
+  // reviews them before saving.
+  contacts: z.array(
+    z.object({
+      name: z.string().nullable(),
+      role: z.string().nullable(),
+      email: z.string().nullable(),
+      linkedinUrl: z.string().nullable(),
+    }),
+  ),
 });
 
 export type JobData = z.infer<typeof JobDataSchema>;

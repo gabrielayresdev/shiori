@@ -219,3 +219,18 @@ export function mcpKeyErrorMessage(body: { reason?: string; code?: string }): st
 
 export const MCP_KEYS_LOAD_ERROR =
   'Não foi possível carregar as chaves. Recarregue a página para tentar de novo.';
+
+// RF12.
+export const CONTACT_ERROR_LABEL: Record<string, string> = {
+  contact_not_found: 'Este contato não existe mais. A lista foi atualizada.',
+  application_not_found: TRANSITION_ERROR_LABEL.application_not_found,
+  invalid_body: 'Dados inválidos. Informe o nome, o email ou o LinkedIn e confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function contactErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && CONTACT_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}

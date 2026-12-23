@@ -1,9 +1,11 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { type Control, Controller, useForm } from 'react-hook-form';
+import { type Control, Controller, useFieldArray, useForm } from 'react-hook-form';
+import { ContactFieldset } from '@/components/contact-fieldset';
 import { FormField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +19,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { applicationHref } from '@/lib/anchors';
+import { contactFormToBody, EMPTY_CONTACT_FORM, MAX_CONTACTS_PER_IMPORT } from '@/lib/contacts';
 import {
   type JobData,
   type JobForm as FormValues,
@@ -47,6 +50,7 @@ export function JobForm({ url, initial, rawText, onDuplicate }: Props) {
     resolver: zodResolver(JobFormSchema),
     defaultValues: jobDataToForm(initial),
   });
+  const contacts = useFieldArray({ control, name: 'contacts' });
 
   async function onSubmit(values: FormValues) {
     setError(null);
@@ -62,6 +66,7 @@ export function JobForm({ url, initial, rawText, onDuplicate }: Props) {
       deadline: values.deadline || null,
       ...(values.notes ? { notes: values.notes } : {}),
       ...(rawText ? { rawText } : {}),
+      contacts: values.contacts.map(contactFormToBody),
     };
 
     let res: Response;
@@ -149,6 +154,54 @@ export function JobForm({ url, initial, rawText, onDuplicate }: Props) {
         <Textarea id="notes" rows={8} aria-invalid={!!errors.notes} {...register('notes')} />
         {errors.notes && <p className="text-sm text-destructive">{errors.notes.message}</p>}
       </div>
+
+      <fieldset className="grid gap-3">
+        <legend className="t-small mb-1.5 font-medium">Contatos</legend>
+        {contacts.fields.length === 0 && (
+          <p className="text-sm text-muted-foreground">Nenhum contato.</p>
+        )}
+        {contacts.fields.map((field, index) => {
+          const fieldErrors = errors.contacts?.[index];
+          return (
+            <div key={field.id} className="grid gap-2 rounded-md border bg-card p-3">
+              <div className="flex items-center justify-between">
+                <span className="t-small text-muted-foreground">Contato {index + 1}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remover contato ${index + 1}`}
+                  onClick={() => contacts.remove(index)}
+                >
+                  <X aria-hidden />
+                </Button>
+              </div>
+              <ContactFieldset
+                idPrefix={`contact-${field.id}`}
+                register={(name) => register(`contacts.${index}.${name}`)}
+                errors={{
+                  name: fieldErrors?.name?.message,
+                  role: fieldErrors?.role?.message,
+                  email: fieldErrors?.email?.message,
+                  linkedinUrl: fieldErrors?.linkedinUrl?.message,
+                  notes: fieldErrors?.notes?.message,
+                }}
+              />
+            </div>
+          );
+        })}
+        {contacts.fields.length < MAX_CONTACTS_PER_IMPORT && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="justify-self-start"
+            onClick={() => contacts.append(EMPTY_CONTACT_FORM)}
+          >
+            Adicionar contato
+          </Button>
+        )}
+      </fieldset>
 
       {error && (
         <p className="text-sm text-destructive" role="status">

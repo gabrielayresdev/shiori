@@ -3,6 +3,7 @@
 import { ChevronRight, ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { ApplicationContacts } from '@/components/application-contacts';
 import { ApplicationExperiments } from '@/components/application-experiments';
 import { CopyButton } from '@/components/copy-button';
 import { DeleteApplication } from '@/components/delete-application';
@@ -10,6 +11,7 @@ import { StatusChangeForm } from '@/components/status-change-form';
 import { Timeline } from '@/components/timeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import type { Contact } from '@/lib/contacts';
 import type { ApplicationExperiment } from '@/lib/experiments';
 import { formatDate } from '@/lib/format';
 import type { ApplicationDetail as Detail, TimelineEvent } from '@/lib/job-data';
@@ -25,6 +27,7 @@ import { cn } from '@/lib/utils';
 type Loaded = {
   application: Detail;
   events: TimelineEvent[];
+  contacts: Contact[];
   experiments: ApplicationExperiment[];
   now: number;
 };
@@ -74,6 +77,7 @@ export function ApplicationDetail({ id }: { id: number }) {
         kind: 'ready',
         application: json.application,
         events: json.events,
+        contacts: json.contacts ?? [],
         experiments: json.experiments ?? [],
         now: Date.now(),
       });
@@ -99,7 +103,7 @@ export function ApplicationDetail({ id }: { id: number }) {
     );
   }
 
-  const { application: app, events, experiments, now, reloadError } = state;
+  const { application: app, events, contacts, experiments, now, reloadError } = state;
   return (
     <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(220px,280px)]">
       <div className="grid content-start gap-4">
@@ -115,6 +119,7 @@ export function ApplicationDetail({ id }: { id: number }) {
         )}
         <Details app={app} />
         {app.rawText && <JobDescription id={app.id} text={app.rawText} />}
+        <ApplicationContacts applicationId={app.id} contacts={contacts} onChanged={reload} />
         {/* Keyed by status: a new status resets a choice that is no longer valid. */}
         <StatusChangeForm
           key={app.status}
