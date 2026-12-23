@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   ApplicationNotFoundError,
   DuplicateApplicationError,
+  EventNotFoundError,
   InvalidAssignmentError,
   InvalidTransitionError,
 } from '../common/errors.js';
@@ -10,8 +11,18 @@ import { assignVariants } from '../experiments/assignments.js';
 import type { TransitionAssignments } from '../experiments/experiments.schema.js';
 import { experimentsForApplication } from '../experiments/experiments.service.js';
 import { JobSourceResolver } from '../job-sources/job-source.resolver.js';
-import { MANUAL_DECISIONS, type Status, TRANSITIONS } from './application.constants.js';
-import type { CreateApplication, ListApplicationsQuery } from './applications.schema.js';
+import {
+  MANUAL_DECISIONS,
+  type Status,
+  STEP_STATUSES,
+  TRANSITIONS,
+} from './application.constants.js';
+import type {
+  CreateApplication,
+  ListApplicationsQuery,
+  UpdateApplication,
+  UpdateEventDue,
+} from './applications.schema.js';
 import { CONTACT_SELECT } from './contacts.service.js';
 import { insertEvent } from './events.js';
 import { addDays, flaggedWhere, flags, todayInAppTz } from './stale.js';
@@ -54,7 +65,7 @@ export class ApplicationsService {
             userId,
             source,
             externalId,
-            deadline: deadline ? new Date(`${deadline}T00:00:00Z`) : null,
+            deadline: fromDateString(deadline),
             raw: rawText ? { text: rawText } : Prisma.DbNull,
             lastEventAt: now,
             createdAt: now,
@@ -93,7 +104,8 @@ export class ApplicationsService {
     if (query.hideStale) and.push({ NOT: flaggedWhere(now) });
     if (query.deadlineWithin !== undefined) {
       const today = todayInAppTz(now);
-      and.push({ deadline: { gte: today, lte: addDays(today, query.deadlineWithin) } });
+      const ids = await this.dueWithinIds(userId, today, addDays(today, query.deadlineWithin));
+      and.push({ id: { in: ids } });
     }
     if (query.q.length > 0) and.push({ id: { in: await this.searchIds(userId, query.q) } });
 
@@ -109,14 +121,21 @@ export class ApplicationsService {
         url: true,
         lastEventAt: true,
         // RF17: the initial event (no from status) written by the MCP server.
-        events: { where: SAVED_BY_AI_EVENT, select: { id: true }, take: 1 },
+        _count: { select: { events: { where: SAVED_BY_AI_EVENT } } },
+        // RF18: the latest event, whose date is the current step's.
+        events: {
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { dueDate: true, dueTime: true },
+        },
       },
     });
 
-    const applications = rows.sort(compareDefault).map(({ events, ...row }) => ({
+    const applications = rows.sort(compareDefault).map(({ events, _count, ...row }) => ({
       ...row,
       deadline: toDateString(row.deadline),
-      savedByAi: events.length > 0,
+      step: stepOf(row.status, events[0]),
+      savedByAi: _count.events > 0,
       ...flags(row, now),
     }));
     return { applications };
@@ -137,6 +156,31 @@ export class ApplicationsService {
     const rows = await this.prisma.$queryRaw<{ id: number }[]>`
       SELECT id FROM applications
       WHERE user_id = ${userId} AND ${Prisma.join(conditions, ' AND ')}
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  // RF18: ids of the user's applications whose shown deadline (the job
+  // deadline for saved, the latest event's date for the step statuses) is in
+  // [from, to]. Raw SQL because Prisma can't filter by the latest event.
+  // Dates go as YYYY-MM-DD strings: casting a timestamp to date would depend
+  // on the DB session's time zone.
+  private async dueWithinIds(userId: string, fromDay: Date, toDay: Date): Promise<number[]> {
+    const from = toDateString(fromDay);
+    const to = toDateString(toDay);
+    const rows = await this.prisma.$queryRaw<{ id: number }[]>`
+      SELECT a.id FROM applications a
+      LEFT JOIN LATERAL (
+        SELECT e.due_date FROM events e
+        WHERE e.application_id = a.id
+        ORDER BY e.created_at DESC, e.id DESC
+        LIMIT 1
+      ) last ON true
+      WHERE a.user_id = ${userId} AND (
+        (a.status = 'saved' AND a.deadline BETWEEN ${from}::date AND ${to}::date)
+        OR (a.status IN (${Prisma.join([...STEP_STATUSES])})
+          AND last.due_date BETWEEN ${from}::date AND ${to}::date)
+      )
     `;
     return rows.map((row) => row.id);
   }
@@ -180,10 +224,48 @@ export class ApplicationsService {
         rawText: rawTextOf(raw),
         ...flags(row, now),
       },
-      events,
+      events: events.map(formatEvent),
       contacts,
       experiments,
     };
+  }
+
+  // RF18: sets or clears a step's date. Not a status change: it writes no
+  // event and never touches status or last_event_at, so the chart, the last
+  // update and the stale flag stay as they were. Last write wins. The initial
+  // event (no from status) is excluded: its date is the job deadline.
+  async updateEventDue(userId: string, appId: number, eventId: number, body: UpdateEventDue) {
+    const dueDate = fromDateString(body.dueDate);
+    const { count } = await this.prisma.event.updateMany({
+      where: {
+        id: eventId,
+        applicationId: appId,
+        fromStatus: { not: null },
+        application: { userId },
+      },
+      data: { dueDate, dueTime: dueDate ? fromTimeString(body.dueTime ?? null) : null },
+    });
+    if (count === 0) {
+      const owned = await this.prisma.application.count({ where: { id: appId, userId } });
+      if (owned === 0) throw new ApplicationNotFoundError(`application ${appId} not found`);
+      throw new EventNotFoundError(`event ${eventId} not found in application ${appId}`);
+    }
+    const event = await this.prisma.event.findUniqueOrThrow({
+      where: { id: eventId },
+      select: EVENT_SELECT,
+    });
+    return { event: formatEvent(event) };
+  }
+
+  // RF18: edits the job deadline only (the schema is strict); never status or
+  // last_event_at.
+  async updateDeadline(userId: string, id: number, body: UpdateApplication) {
+    const { count } = await this.prisma.application.updateMany({
+      where: { id, userId },
+      data: { deadline: fromDateString(body.deadline) },
+    });
+    if (count === 0) throw new ApplicationNotFoundError(`application ${id} not found`);
+    return { application: { id, deadline: body.deadline } };
   }
 
   // RF15: deletes for good. Events, contacts and experiment assignments go with it
@@ -207,6 +289,9 @@ export class ApplicationsService {
       metadata?: Prisma.InputJsonValue;
       // RF14: variants chosen in this change. Needs the owner's userId.
       assignments?: TransitionAssignments;
+      // RF18: date (YYYY-MM-DD) and time (HH:MM) of the step; time needs date.
+      dueDate?: string;
+      dueTime?: string;
       userId: string | null;
     },
   ) {
@@ -261,6 +346,8 @@ export class ApplicationsService {
         actorName: actor.name,
         note: opts.note,
         metadata: opts.metadata,
+        dueDate: fromDateString(opts.dueDate ?? null) ?? undefined,
+        dueTime: opts.dueDate ? (fromTimeString(opts.dueTime ?? null) ?? undefined) : undefined,
         createdAt: now,
       });
       if (opts.assignments?.length && opts.userId !== null) {
@@ -272,15 +359,7 @@ export class ApplicationsService {
           assignments: opts.assignments,
         });
       }
-      return {
-        id: event.id,
-        fromStatus: event.fromStatus,
-        toStatus: event.toStatus,
-        actorType: event.actorType,
-        actorName: event.actorName,
-        note: event.note,
-        createdAt: event.createdAt,
-      };
+      return formatEvent(event);
     });
   }
 }
@@ -300,11 +379,55 @@ const EVENT_SELECT = {
   actorName: true,
   note: true,
   createdAt: true,
+  dueDate: true,
+  dueTime: true,
 } satisfies Prisma.EventSelect;
+
+type EventRow = Prisma.EventGetPayload<{ select: typeof EVENT_SELECT }>;
+
+// The timeline shape: EVENT_SELECT's fields, with the step date and time as
+// strings. Picks the fields, so a full row (transition()) leaks no metadata.
+function formatEvent(event: EventRow) {
+  return {
+    id: event.id,
+    fromStatus: event.fromStatus,
+    toStatus: event.toStatus,
+    actorType: event.actorType,
+    actorName: event.actorName,
+    note: event.note,
+    createdAt: event.createdAt,
+    dueDate: toDateString(event.dueDate),
+    dueTime: toTimeString(event.dueTime),
+  };
+}
+
+// RF18: the shown step date of an active application: its latest event's.
+function stepOf(
+  status: string,
+  latest: { dueDate: Date | null; dueTime: Date | null } | undefined,
+): { date: string; time: string | null } | null {
+  if (!(STEP_STATUSES as readonly string[]).includes(status) || !latest?.dueDate) return null;
+  return { date: toDateString(latest.dueDate)!, time: toTimeString(latest.dueTime) };
+}
 
 // A `@db.Date` value as YYYY-MM-DD.
 function toDateString(date: Date | null): string | null {
   return date ? date.toISOString().slice(0, 10) : null;
+}
+
+// YYYY-MM-DD as the UTC midnight Date Prisma uses for `@db.Date`.
+function fromDateString(date: string | null): Date | null {
+  return date ? new Date(`${date}T00:00:00Z`) : null;
+}
+
+// A `@db.Time` value (Prisma reads it as 1970-01-01T…Z) as HH:MM.
+function toTimeString(time: Date | null): string | null {
+  return time ? time.toISOString().slice(11, 16) : null;
+}
+
+// HH:MM as the Date Prisma writes to a `@db.Time` column.
+function fromTimeString(time: string | null): Date | null {
+  return time ? new Date(`1970-01-01T${time}:00Z`) : null;
 }
 
 // raw is { text } (see create); anything else reads as no text.

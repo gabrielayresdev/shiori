@@ -27,8 +27,8 @@ import {
 } from '@/components/ui/table';
 import { cardAnchorId, rowAnchorId, TABLE_MIN_WIDTH } from '@/lib/anchors';
 import { DEADLINE_SOON_DAYS } from '@/lib/applications-filters';
-import { daysUntil, formatDate, formatDateTime, relativeTime, todayInAppTz } from '@/lib/format';
-import { type ApplicationListItem, STATUSES } from '@/lib/job-data';
+import { daysUntil, formatDateTime, formatDue, relativeTime, todayInAppTz } from '@/lib/format';
+import { type ApplicationListItem, type Due, STATUSES, shownDeadline } from '@/lib/job-data';
 import { REMOTE_LABEL, SAVED_BY_AI_LABEL } from '@/lib/labels';
 import { useCollapse } from '@/lib/use-collapse';
 import { useMediaQuery } from '@/lib/use-media-query';
@@ -90,8 +90,9 @@ function buildColumns(now: number) {
       sortDescFirst: false,
       cell: ({ row }) => <StatusBadges app={row.original} />,
     }),
-    // undefined sorts last in both directions.
-    helper.accessor((app) => app.deadline ?? undefined, {
+    // RF18: by the shown deadline (job deadline or step date), then time; no
+    // time sorts before a time. undefined sorts last in both directions.
+    helper.accessor((app) => dueSortKey(shownDeadline(app)), {
       id: 'deadline',
       header: ({ column }) => <SortHeader column={column} label="Prazo" />,
       sortFn: 'text',
@@ -133,6 +134,8 @@ export function ApplicationsTable({ applications, now }: Props) {
     data: applications,
     getRowId: (app) => String(app.id),
     getRowCanExpand: () => true,
+    // A router.refresh() brings new data: keep the open row and its unsaved text.
+    autoResetExpanded: false,
   });
   const rows = table.getRowModel().rows;
   const today = todayInAppTz(now);
@@ -355,20 +358,31 @@ function StatusBadges({ app }: { app: ApplicationListItem }) {
   );
 }
 
-// The deadline only matters before applying, so only saved ones are highlighted.
+function dueSortKey(due: Due | null): string | undefined {
+  return due ? `${due.date}T${due.time ?? ''}` : undefined;
+}
+
+// RF18: the job deadline for saved, the current step's date for the active
+// statuses. "Soon" is highlighted for any status; past is red only for saved
+// (expired), and dimmed for the others.
 function Deadline({ app, today }: { app: ApplicationListItem; today: string }) {
-  if (!app.deadline) return <span className="text-muted-foreground">—</span>;
-  const days = daysUntil(app.deadline, today);
+  const due = shownDeadline(app);
+  if (!due) return <span className="text-muted-foreground">—</span>;
+  const days = daysUntil(due.date, today);
   const highlight =
-    app.status === 'saved' &&
-    (days < 0
-      ? 'text-shu-text'
+    days < 0
+      ? app.status === 'saved'
+        ? 'text-shu-text font-medium'
+        : 'text-muted-foreground'
       : days <= DEADLINE_SOON_DAYS
-        ? 'text-status-interview-foreground'
-        : '');
+        ? 'text-status-interview-foreground font-medium'
+        : '';
   return (
-    <time dateTime={app.deadline} className={cn('num', highlight, highlight && 'font-medium')}>
-      {formatDate(app.deadline)}
+    <time
+      dateTime={due.time ? `${due.date}T${due.time}` : due.date}
+      className={cn('num', highlight)}
+    >
+      {formatDue(due.date, due.time)}
     </time>
   );
 }

@@ -90,6 +90,13 @@ export function transitionErrorMessage(body: { reason?: string; code?: string })
   return (key && TRANSITION_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
 }
 
+// RF18: editing a step date or the job deadline.
+export function dateEditErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  if (key === 'event_not_found') return 'Etapa não encontrada. Os dados foram atualizados.';
+  return (key && TRANSITION_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
+
 // RF15: same reasons as a transition, but a delete-specific fallback.
 export function deleteErrorMessage(body: { reason?: string; code?: string }): string {
   const key = body.reason ?? body.code;

@@ -30,5 +30,9 @@ export const TRANSITIONS: Record<Status, readonly Status[]> = {
   rejected: ['in_process'],
 };
 
+// RF18: statuses whose shown deadline is the latest event's step date
+// (saved shows the job deadline; rejected shows none).
+export const STEP_STATUSES = ['applied', 'in_process', 'interview', 'offer'] as const;
+
 // Statuses a non-user actor can't leave when the user set them (PRD §9).
 export const MANUAL_DECISIONS: readonly Status[] = ['rejected', 'offer'];

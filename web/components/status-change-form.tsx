@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { FormField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -24,6 +25,11 @@ import {
 import { transitionErrorMessage, transitionLabel } from '@/lib/labels';
 
 const NONE = 'none';
+
+function isHalfTyped(id: string): boolean {
+  const input = document.getElementById(id);
+  return input instanceof HTMLInputElement && input.validity.badInput;
+}
 
 type Props = {
   applicationId: number;
@@ -46,23 +52,39 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
     register,
     handleSubmit,
     reset,
+    setError: setFieldError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(TransitionFormSchema),
-    defaultValues: { note: '' },
+    defaultValues: { note: '', dueDate: '', dueTime: '' },
   });
-  const ids = { to: `status-to-${applicationId}`, note: `status-note-${applicationId}` };
+  const ids = {
+    to: `status-to-${applicationId}`,
+    note: `status-note-${applicationId}`,
+    dueDate: `status-due-date-${applicationId}`,
+    dueTime: `status-due-time-${applicationId}`,
+  };
   const items = TRANSITIONS[current].map((to) => ({
     value: to,
     label: transitionLabel(current, to),
   }));
   const chosen = useWatch({ control, name: 'to' });
+  const dueDate = useWatch({ control, name: 'dueDate' });
   const staged = chosen
     ? experiments.filter((e) => e.status === 'active' && crossesStage(current, chosen, e.stage))
     : [];
 
   async function onSubmit(values: FormValues) {
     setError(null);
+    // A half-typed date or time reads as '': only badInput tells it from empty.
+    if (isHalfTyped(ids.dueDate)) {
+      setFieldError('dueDate', { message: 'Data inválida.' });
+      return;
+    }
+    if (values.dueDate && isHalfTyped(ids.dueTime)) {
+      setFieldError('dueTime', { message: 'Horário inválido.' });
+      return;
+    }
     // Only the experiments of the chosen status: a choice made for another
     // status before switching is dropped.
     const assignments = experiments
@@ -80,6 +102,8 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
           to: values.to,
           ...(values.note ? { note: values.note } : {}),
           ...(assignments.length > 0 ? { assignments } : {}),
+          ...(values.dueDate ? { dueDate: values.dueDate } : {}),
+          ...(values.dueDate && values.dueTime ? { dueTime: values.dueTime } : {}),
         }),
       });
     } catch {
@@ -97,7 +121,7 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
       if (json.reason === 'invalid_transition' || json.reason === 'invalid_assignment') onChanged();
       return;
     }
-    reset({ note: '' });
+    reset({ note: '', dueDate: '', dueTime: '' });
     setVariants({});
     onChanged();
     // The list re-sorts and re-filters on the server (the row may move or leave).
@@ -189,6 +213,25 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
           {...register('note')}
         />
         {errors.note && <p className="text-sm text-destructive">{errors.note.message}</p>}
+      </div>
+      {/* RF18: the date of the step this change starts. */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField
+          id={ids.dueDate}
+          label="Data da etapa (opcional)"
+          type="date"
+          hint="Prazo de um teste, dia de uma entrevista…"
+          error={errors.dueDate?.message}
+          {...register('dueDate')}
+        />
+        <FormField
+          id={ids.dueTime}
+          label="Horário (opcional)"
+          type="time"
+          disabled={!dueDate}
+          error={errors.dueTime?.message}
+          {...register('dueTime')}
+        />
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">

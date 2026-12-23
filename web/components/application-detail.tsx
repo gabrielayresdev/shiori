@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ApplicationContacts } from '@/components/application-contacts';
 import { ApplicationExperiments } from '@/components/application-experiments';
 import { CopyButton } from '@/components/copy-button';
+import { DateEditor } from '@/components/date-editor';
 import { DeleteApplication } from '@/components/delete-application';
 import { StatusChangeForm } from '@/components/status-change-form';
 import { Timeline } from '@/components/timeline';
@@ -117,7 +118,7 @@ export function ApplicationDetail({ id }: { id: number }) {
             </Button>
           </div>
         )}
-        <Details app={app} />
+        <Details app={app} onChanged={reload} />
         {app.rawText && <JobDescription id={app.id} text={app.rawText} />}
         <ApplicationContacts applicationId={app.id} contacts={contacts} onChanged={reload} />
         {/* Keyed by status: a new status resets a choice that is no longer valid. */}
@@ -137,7 +138,7 @@ export function ApplicationDetail({ id }: { id: number }) {
       </div>
       <section aria-label="Histórico" className="grid content-start gap-2">
         <h3 className="font-medium">Histórico</h3>
-        <Timeline events={events} now={now} />
+        <Timeline applicationId={app.id} events={events} now={now} onChanged={reload} />
       </section>
     </div>
   );
@@ -148,14 +149,31 @@ function loadErrorMessage(body: { reason?: string; code?: string }): string {
   return 'Não foi possível carregar os detalhes. Tente de novo.';
 }
 
-function Details({ app }: { app: Detail }) {
+function Details({ app, onChanged }: { app: Detail; onChanged: () => void }) {
   const items: { label: string; value: ReactNode }[] = [];
   if (app.seniority) items.push({ label: 'Senioridade', value: SENIORITY_LABEL[app.seniority] });
   if (app.contract) items.push({ label: 'Contrato', value: CONTRACT_LABEL[app.contract] });
   if (app.remote) items.push({ label: 'Modelo', value: REMOTE_LABEL[app.remote] });
   if (app.location) items.push({ label: 'Local', value: app.location });
-  if (app.deadline)
-    items.push({ label: 'Prazo', value: <span className="num">{formatDate(app.deadline)}</span> });
+  // RF18: always shown, so a missing or wrong deadline can be fixed.
+  items.push({
+    label: 'Prazo da vaga',
+    value: (
+      <DateEditor
+        value={app.deadline ? { date: app.deadline, time: null } : null}
+        editLabel="Editar prazo da vaga"
+        url={`/api/applications/${app.id}`}
+        body={(value) => ({ deadline: value?.date ?? null })}
+        onSaved={onChanged}
+      >
+        {app.deadline ? (
+          <span className="num">{formatDate(app.deadline)}</span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </DateEditor>
+    ),
+  });
   if (app.appliedAt)
     items.push({
       label: 'Aplicada em',

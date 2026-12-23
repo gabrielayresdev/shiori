@@ -13,7 +13,7 @@
 - A tela para ler o texto salvo da vaga (`raw.text`), prevista no D1 de [job-import.md](job-import.md).
 
 **Fora:**
-- `PATCH /applications/:id` (editar campos): nenhum RF exige ainda.
+- `PATCH /applications/:id` (editar campos): nenhum RF exige ainda. O RF18 abriu esse PATCH só para o `deadline` ([step-dates.md](step-dates.md)).
 - Desfazer uma transição (ver [§10](#10-evoluções-futuras)).
 - O "ver detalhes" do `metadata` na timeline (hoje ele só guarda `{ source }`). O `metadata` nem é enviado ao front.
 - Mudar o status sem expandir a linha.
@@ -250,7 +250,7 @@ Branch `feature/applications-detail` a partir de `develop`. Um commit por passo,
 ## 10. Evoluções futuras
 
 - **Desfazer a última transição:** hoje um clique errado (ex.: `saved → rejected`) não tem volta. Uma opção é um evento compensatório feito pela `transition()` com uma flag `undo`, permitido só para o último evento do próprio usuário e dentro de alguns minutos.
-- **Editar campos** (`PATCH /applications/:id`), começando pelas notas, que hoje só são escritas na importação.
+- **Editar os outros campos** (`PATCH /applications/:id`, que desde o RF18 aceita só o `deadline`; ver [step-dates.md](step-dates.md)), começando pelas notas, que hoje só são escritas na importação.
 - **"Ver detalhes" do `metadata`** na timeline, quando houver automações gravando algo útil nele.
 - **Mudança rápida de status** direto da linha, sem expandir, se o uso mostrar que faz falta.
 

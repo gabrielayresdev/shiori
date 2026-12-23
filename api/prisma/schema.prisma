@@ -1,7 +1,7 @@
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "esm"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
   // Explicit: inferred from tsconfig, which the Docker deps stage does not copy.
   importFileExtension = "js"
 }
@@ -147,6 +147,10 @@ model Event {
   note          String?
   metadata      Json?
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  // RF18: date of this step (test deadline, interview day). Wall-clock in
+  // APP_TIME_ZONE; due_time needs due_date (check constraint in the migration).
+  dueDate       DateTime?   @map("due_date") @db.Date
+  dueTime       DateTime?   @map("due_time") @db.Time(0)
 
   @@index([applicationId, createdAt(sort: Desc)])
   @@map("events")
