@@ -1057,7 +1057,7 @@ services:
     image: caddy:2-alpine
     ports: ["80:80", "443:443"]
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro
       - caddy_data:/data
     networks: [edge]
 
@@ -1132,7 +1132,7 @@ Plano e decisões em [`docs/ci-cd.md`](ci-cd.md).
 
 - **CI** (GitHub Actions, `ci.yml`) em cada push e PR para `develop` e `main`: lint e build de `web` e `api`, `docker build` das imagens e Gitleaks. Actions fixadas por SHA, `permissions: contents: read`, nunca `pull_request_target`.
 - **CD** (`deploy.yml`) em cada push em `main`, depois do CI: SSH na VPS com uma chave restrita a um comando fixo (`deploy/deploy.sh`), sem shell. O job manda o SHA que o CI testou, e o script só faz checkout de um commit que esteja em `main`. Os secrets ficam no Environment `production`, restrito a `main`, e os env do app continuam só na VPS.
-- O `deploy/deploy.sh` faz um `pg_dump` antes do migrate (guarda os 10 últimos em `backups/`), builda as imagens na VPS e só então sobe os containers. Se o build falhar, a versão antiga continua no ar. Depois o job chama `/api/health` (rota anônima do `api` que faz `SELECT 1`) até receber resposta.
+- O `deploy/deploy.sh` faz um `pg_dump` antes do migrate (guarda os 10 últimos em `backups/`), builda as imagens na VPS, roda o migrate e só então sobe os containers. Se o build ou a migration falhar, a versão antiga continua no ar. Depois o job chama `/api/health` (rota anônima do `api` que faz `SELECT 1`) até receber resposta.
 - **Rollback** manual: `deploy/deploy.sh <sha-bom>` e, se a migration não for compatível, restaurar o dump.
 - **Dependabot** semanal (Actions, imagem do Node e npm) com PRs para `develop`. Os Dockerfiles escrevem a imagem direto no `FROM`, porque o Dependabot ignora `FROM ${ARG}`.
 
