@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { JobForm } from '@/components/job-form';
 import { Button } from '@/components/ui/button';
 import { applicationHref } from '@/lib/anchors';
+import { readImportHandoff } from '@/lib/bookmarklet';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,6 +16,10 @@ import { extractErrorMessage } from '@/lib/labels';
 // Fetch errors: the page could not be read, so the user can paste the text.
 const PASTE_REASONS = new Set(['blocked', 'empty', 'not_found', 'unreachable']);
 const SETTINGS_REASONS = new Set(['llm_not_configured', 'invalid_api_key', 'llm_config_invalid']);
+
+// Same limit as the API. Checked on submit, not with maxLength: the browser
+// would cut a pasted link and could lose the job id.
+const MAX_URL = 2048;
 
 type State =
   | { kind: 'url' }
@@ -32,15 +37,21 @@ export function ImportFlow() {
   const [url, setUrl] = useState('');
   const [pastedText, setPastedText] = useState('');
   const [state, setState] = useState<State>({ kind: 'url' });
+  const handoffRead = useRef(false);
 
-  async function extract(text?: string) {
+  async function extract(jobUrl: string, text?: string) {
+    if (jobUrl.trim().length > MAX_URL) {
+      const message = extractErrorMessage({ reason: 'url_too_long' });
+      setState({ kind: 'error', message, pasted: !!text });
+      return;
+    }
     setState({ kind: 'loading', pasted: !!text });
     let res: Response;
     try {
       res = await fetch('/api/extract', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: url.trim(), ...(text ? { text } : {}) }),
+        body: JSON.stringify({ url: jobUrl.trim(), ...(text ? { text } : {}) }),
       });
     } catch {
       setState({
@@ -78,17 +89,44 @@ export function ImportFlow() {
     }
   }
 
+  // The bookmarklet (Settings) opens /import#url=…&text=… from the job page.
+  // Any site could open such a link, so it only fills the form: extraction
+  // (which spends the user's LLM quota) waits for a click. The ref keeps
+  // Strict Mode from reading it twice.
+  useEffect(() => {
+    if (handoffRead.current) return;
+    handoffRead.current = true;
+    const handoff = readImportHandoff(window.location.hash);
+    if (!handoff) return;
+    // Drop the fragment so a reload doesn't fill the form again.
+    window.history.replaceState(null, '', window.location.pathname);
+    /* eslint-disable react-hooks/set-state-in-effect -- one-time read of the URL fragment */
+    setUrl(handoff.url);
+    if (handoff.text) {
+      setPastedText(handoff.text);
+      setState({ kind: 'paste', reason: handoff.url ? 'handoff' : 'handoff_no_url' });
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
   function onUrlSubmit(event: FormEvent) {
     event.preventDefault();
     if (!url.trim()) return;
+    // Enter in the URL field while pasting (a link corrected after a handoff)
+    // extracts the text instead of discarding it.
+    if (state.kind === 'paste' || (state.kind === 'error' && state.pasted)) {
+      if (pastedText.trim()) void extract(url, pastedText.trim());
+      return;
+    }
     setPastedText('');
-    void extract();
+    void extract(url);
   }
 
   function onPasteSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!pastedText.trim()) return;
-    void extract(pastedText.trim());
+    // The URL can be empty after a handoff: link too long, or a search page.
+    if (!url.trim() || !pastedText.trim()) return;
+    void extract(url, pastedText.trim());
   }
 
   const loading = state.kind === 'loading';
@@ -97,6 +135,9 @@ export function ImportFlow() {
     state.kind === 'paste' ||
     ((state.kind === 'loading' || state.kind === 'error') && state.pasted);
   const urlLocked = !(state.kind === 'url' || (state.kind === 'error' && !state.pasted));
+  // While pasting, the URL can still be corrected (an invalid link from the
+  // bookmarklet) without losing the text; the paste form sends the current one.
+  const urlEditable = !urlLocked || state.kind === 'paste' || (state.kind === 'error' && state.pasted);
 
   return (
     <div className="grid gap-6">
@@ -110,8 +151,7 @@ export function ImportFlow() {
             placeholder="https://www.linkedin.com/jobs/view/..."
             value={url}
             onChange={(event) => setUrl(event.target.value)}
-            disabled={urlLocked}
-            maxLength={2048}
+            disabled={!urlEditable}
             required
           />
           {urlLocked ? (
@@ -185,7 +225,7 @@ export function ImportFlow() {
           />
           <Button
             type="submit"
-            disabled={loading || !pastedText.trim()}
+            disabled={loading || !pastedText.trim() || !url.trim()}
             className="justify-self-start"
           >
             Extrair dados

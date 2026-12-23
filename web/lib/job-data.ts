@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ContactFormSchema, contactToForm, MAX_CONTACTS_PER_IMPORT } from '@/lib/contacts';
 
 // Mirrors api/src/applications/application.constants.ts.
 export const STATUSES = [
@@ -31,6 +32,15 @@ export const JobDataSchema = z.object({
   // Portuguese summary of what the other fields don't hold (salary, benefits,
   // requirements, hiring process...). Pre-fills the form's notes.
   notes: z.string().nullable(),
+  // RF12: contacts the posting names (cleaned by the API).
+  contacts: z.array(
+    z.object({
+      name: z.string().nullable(),
+      role: z.string().nullable(),
+      email: z.string().nullable(),
+      linkedinUrl: z.string().nullable(),
+    }),
+  ),
 });
 
 export type JobData = z.infer<typeof JobDataSchema>;
@@ -152,6 +162,10 @@ export const JobFormSchema = z.object({
     ),
   deadline: z.union([z.iso.date('Data inválida.'), z.literal('')]),
   notes: z.string().trim().max(5000, 'As notas podem ter no máximo 5000 caracteres.'),
+  // RF12.
+  contacts: z
+    .array(ContactFormSchema)
+    .max(MAX_CONTACTS_PER_IMPORT, `Informe no máximo ${MAX_CONTACTS_PER_IMPORT} contatos.`),
 });
 
 export type JobForm = z.infer<typeof JobFormSchema>;
@@ -181,5 +195,6 @@ export function jobDataToForm(data: JobData | null): JobForm {
     stack: data?.stack.join(', ') ?? '',
     deadline: data?.deadline ?? '',
     notes: data?.notes ?? '',
+    contacts: data?.contacts.map(contactToForm) ?? [],
   };
 }

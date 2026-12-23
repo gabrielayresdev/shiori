@@ -90,6 +90,7 @@
 ### RF03 — Importar vaga por texto
 - Se a busca falhar (bloqueio, authwall, página que depende de JavaScript), o formulário abre com um textarea para colar o texto da vaga, que passa pela mesma extração.
 - É o caminho manual para o LinkedIn quando o endpoint público falha.
+- **Botão "Enviar ao Shiori"** (bookmarklet, em Configurações): para sites que bloqueiam a leitura pelo servidor (o Glassdoor responde com o desafio do Cloudflare), um clique na aba da vaga lê o texto da página no navegador do usuário e abre `/import#url=…&text=…` numa nova aba. A importação lê o fragmento (que nunca chega a um servidor), apaga-o da barra de endereço e preenche o link e a caixa de texto como se o texto tivesse sido colado. A extração só roda com o clique em "Extrair dados" (qualquer site poderia abrir esse link e gastar a cota da LLM). Se houver texto selecionado (≥ 200 caracteres), ele é usado; senão o painel de detalhes da vaga (seletores do Glassdoor), senão o `main`/`article` com mais texto, senão o `body`. Truncado em 20 mil caracteres. Numa página do Glassdoor sem o id da vaga na URL (busca), o link vai vazio e o usuário cola o da vaga: a URL da busca é a mesma para todas as vagas abertas nela.
 
 ### RF04 — Salvar candidatura
 - O usuário revisa ou corrige os campos e confirma.
@@ -634,6 +635,12 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
   - `cheerio`: extrai o topo (título, empresa, local), a lista de critérios (senioridade, tipo de contrato) e a descrição.
 - **Limitações:** endpoint não documentado, que pode mudar sem aviso; pode bloquear IPs de datacenter; os ToS proíbem acesso automatizado. Uso aceitável aqui por ser pessoal, um link por vez e acionado manualmente. **Nunca usar para crawling em massa.**
 
+#### Glassdoor
+
+- `canHandle`: os domínios do próprio Glassdoor (`.com`, `.com.br`, `.co.uk`, `.de`…, lista fixa) ou subdomínio deles; um domínio parecido (`glassdoor.ws`) cai no generic.
+- `externalId`: parâmetro `jl` ou `jobListingId` (só dígitos). Sem ele (busca sem `jl`, página de empresa), a URL normalizada, como no generic; o bookmarklet não manda essas URLs. Os links do Glassdoor trazem parâmetros de rastreio novos a cada clique (`guid`, `jrtk`, `uido`, `pos`…), então a URL normalizada não serviria para dedup.
+- `fetch`: o mesmo do generic. Na prática o Cloudflare responde `403` com `cf-mitigated: challenge` → `blocked`, e o texto vem do botão "Enviar ao Shiori" ou de colar. **Não contornar o desafio** (headless "stealth", falsificar TLS, resolver captcha).
+
 #### Gupy (quando necessário)
 
 - `externalId`: ID da vaga extraído da URL.
@@ -1050,7 +1057,7 @@ services:
     image: caddy:2-alpine
     ports: ["80:80", "443:443"]
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro
       - caddy_data:/data
     networks: [edge]
 
@@ -1097,7 +1104,7 @@ volumes:
 
 ### Containers
 
-- Imagem base **fixa numa versão corrigida do Node**, com rebuild periódico (Renovate/Dependabot para a imagem base). Atualizar dependências não substitui atualizar o runtime.
+- Imagem base **fixa numa versão corrigida do Node**, com rebuild periódico (Dependabot para a imagem base, ver [CI/CD](#cicd)). Atualizar dependências não substitui atualizar o runtime.
 - Contexto: a Node2Shell (CVE-2026-111497, RCE no decoder Brotli do Node, corrigida em 22.23.4 / 24.22.1 / 26.12.1) é diretamente relevante, porque o fetcher genérico baixa e descomprime respostas de URLs arbitrárias.
 - `USER node` (não root), `read_only: true`, `cap_drop: [ALL]`, sem `--privileged`, **nunca montar `docker.sock`**, sem bind mounts de pastas do host.
 - **Modelo de ameaça aceito:** o container protege a VPS e as outras aplicações; ele **não** protege o próprio app e o que ele alcança (env, banco, chaves). Por isso, credenciais com escopo mínimo são tão importantes quanto o container. O risco residual de escape via falha de kernel é aceito, com o kernel da VPS mantido atualizado.
@@ -1118,6 +1125,16 @@ volumes:
 - Updates automáticos de segurança do SO (`unattended-upgrades`).
 - Serviços do host escutando apenas em `127.0.0.1`.
 - **Backup:** cron no host com `docker compose exec postgres pg_dump` enviando o arquivo **para fora da VPS**.
+
+### CI/CD
+
+Plano e decisões em [`docs/ci-cd.md`](ci-cd.md).
+
+- **CI** (GitHub Actions, `ci.yml`) em cada push e PR para `develop` e `main`: lint e build de `web` e `api`, `docker build` das imagens e Gitleaks. Actions fixadas por SHA, `permissions: contents: read`, nunca `pull_request_target`.
+- **CD** (`deploy.yml`) em cada push em `main`, depois do CI: SSH na VPS com uma chave restrita a um comando fixo (`deploy/deploy.sh`), sem shell. O job manda o SHA que o CI testou, e o script só faz checkout de um commit que esteja em `main`. Os secrets ficam no Environment `production`, restrito a `main`, e os env do app continuam só na VPS.
+- O `deploy/deploy.sh` faz um `pg_dump` antes do migrate (guarda os 10 últimos em `backups/`), builda as imagens na VPS, roda o migrate e só então sobe os containers. Se o build ou a migration falhar, a versão antiga continua no ar. Depois o job chama `/api/health` (rota anônima do `api` que faz `SELECT 1`) até receber resposta.
+- **Rollback** manual: `deploy/deploy.sh <sha-bom>` e, se a migration não for compatível, restaurar o dump.
+- **Dependabot** semanal (Actions, imagem do Node e npm) com PRs para `develop`. Os Dockerfiles escrevem a imagem direto no `FROM`, porque o Dependabot ignora `FROM ${ARG}`.
 
 ---
 

@@ -4,6 +4,7 @@ import { text } from '../common/text.js';
 import { TransitionAssignmentsSchema } from '../experiments/experiments.schema.js';
 import { dedupeStack } from '../extraction/job-data.schema.js';
 import { CONTRACTS, REMOTES, SENIORITIES, STATUSES } from './application.constants.js';
+import { ContactsOnCreateSchema } from './contacts.schema.js';
 
 // Reviewed job data sent by the import form. source/externalId are not
 // accepted: the server recomputes them from the url.
@@ -26,6 +27,8 @@ export const CreateApplicationSchema = z.object({
   rawText: text(0, 20_000)
     .optional()
     .transform((value) => value || undefined),
+  // RF12: reviewed contacts, saved in the same transaction. Missing means none.
+  contacts: ContactsOnCreateSchema,
 });
 
 export type CreateApplication = z.infer<typeof CreateApplicationSchema>;

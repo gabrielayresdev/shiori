@@ -41,7 +41,8 @@ export function DeleteApplication({ applicationId }: { applicationId: number }) 
       {confirming ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">
-            Excluir a candidatura, o histórico e as variantes atribuídas? Não dá para desfazer.
+            Excluir a candidatura, o histórico, os contatos e as variantes atribuídas? Não dá para
+            desfazer.
           </span>
           <Button variant="destructive" size="sm" disabled={busy} onClick={remove}>
             Excluir

@@ -12,6 +12,7 @@ import { experimentsForApplication } from '../experiments/experiments.service.js
 import { JobSourceResolver } from '../job-sources/job-source.resolver.js';
 import { MANUAL_DECISIONS, type Status, TRANSITIONS } from './application.constants.js';
 import type { CreateApplication, ListApplicationsQuery } from './applications.schema.js';
+import { CONTACT_SELECT } from './contacts.service.js';
 import { insertEvent } from './events.js';
 import { addDays, flaggedWhere, flags, todayInAppTz } from './stale.js';
 
@@ -39,7 +40,7 @@ export class ApplicationsService {
     body: CreateApplication,
     actor: Actor = { type: 'user', name: userId },
   ) {
-    const { rawText, deadline, ...fields } = body;
+    const { rawText, deadline, contacts, ...fields } = body;
     const { url, source, externalId } = this.resolver.resolve(body.url);
     // The same clock as transition(), so the timeline order never mixes the
     // API's and the DB's clocks.
@@ -57,6 +58,8 @@ export class ApplicationsService {
             raw: rawText ? { text: rawText } : Prisma.DbNull,
             lastEventAt: now,
             createdAt: now,
+            // RF12: the contacts reviewed in the import form.
+            ...(contacts.length > 0 && { contacts: { create: contacts } }),
           },
           select: { id: true },
         });
@@ -139,6 +142,7 @@ export class ApplicationsService {
   }
 
   // RF06: details, the saved job text and the timeline, newest event first.
+  // RF12: the contacts, oldest first.
   async findOne(userId: string, id: number) {
     const now = new Date();
     const row = await this.prisma.application.findFirst({
@@ -161,11 +165,12 @@ export class ApplicationsService {
         createdAt: true,
         lastEventAt: true,
         events: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: EVENT_SELECT },
+        contacts: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: CONTACT_SELECT },
       },
     });
     if (!row) throw new ApplicationNotFoundError(`application ${id} not found`);
 
-    const { raw, events, ...fields } = row;
+    const { raw, events, contacts, ...fields } = row;
     const experiments = await experimentsForApplication(this.prisma, userId, id);
     return {
       application: {
@@ -176,11 +181,12 @@ export class ApplicationsService {
         ...flags(row, now),
       },
       events,
+      contacts,
       experiments,
     };
   }
 
-  // RF15: deletes for good. Events and experiment assignments go with it
+  // RF15: deletes for good. Events, contacts and experiment assignments go with it
   // (on delete cascade); scoped to the owner, so another user's id is a 404.
   async remove(userId: string, id: number) {
     const { count } = await this.prisma.application.deleteMany({ where: { id, userId } });

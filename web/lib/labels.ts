@@ -124,6 +124,14 @@ export const REMOTE_LABEL: Record<Remote, string> = {
 
 export const EXTRACT_ERROR_LABEL: Record<string, string> = {
   invalid_url: 'Link inválido. Confira o endereço da vaga.',
+  // Not from the API: checked in the import form.
+  url_too_long:
+    'O link é longo demais. Apague os parâmetros de rastreio e mantenha só o identificador da vaga (no Glassdoor, jl=…).',
+  // Not from the API: /import opened with #url=…&text=… (the bookmarklet, or
+  // any site that links there, so the message doesn't vouch for the source).
+  handoff: 'Texto recebido por um link de importação. Confira o link e o texto antes de clicar em Extrair dados.',
+  handoff_no_url:
+    'Texto recebido sem o link da vaga. Cole o link da vaga acima, confira o texto e clique em Extrair dados.',
   blocked: 'O site bloqueou a leitura automática. Cole o texto da vaga abaixo.',
   empty: 'Não deu para ler a vaga nesta página (ela depende de JavaScript). Cole o texto abaixo.',
   not_found:
@@ -216,3 +224,18 @@ export function mcpKeyErrorMessage(body: { reason?: string; code?: string }): st
 
 export const MCP_KEYS_LOAD_ERROR =
   'Não foi possível carregar as chaves. Recarregue a página para tentar de novo.';
+
+// RF12.
+export const CONTACT_ERROR_LABEL: Record<string, string> = {
+  contact_not_found: 'Este contato não existe mais. A lista foi atualizada.',
+  application_not_found: TRANSITION_ERROR_LABEL.application_not_found,
+  invalid_body: 'Dados inválidos. Informe o nome, o email ou o LinkedIn e confira os campos.',
+  UPSTREAM_UNAVAILABLE: AUTH_ERROR_LABEL.UPSTREAM_UNAVAILABLE,
+  PAYLOAD_TOO_LARGE: AUTH_ERROR_LABEL.PAYLOAD_TOO_LARGE,
+};
+
+// Same shape as transitionErrorMessage: { reason } from the API, { code } from the BFF.
+export function contactErrorMessage(body: { reason?: string; code?: string }): string {
+  const key = body.reason ?? body.code;
+  return (key && CONTACT_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
+}
