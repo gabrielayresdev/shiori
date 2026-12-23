@@ -2,7 +2,7 @@
 
 import { Pencil } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -29,6 +29,8 @@ type Props = {
 export function DateEditor({ value, withTime, editLabel, url, body, onSaved, children }: Props) {
   const router = useRouter();
   const id = useId();
+  const dateRef = useRef<HTMLInputElement>(null);
+  const timeRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
@@ -77,6 +79,11 @@ export function DateEditor({ value, withTime, editLabel, url, body, onSaved, chi
   }
 
   function submit() {
+    // A half-typed date or time reads as '': only badInput tells it from empty.
+    if (dateRef.current?.validity.badInput) {
+      setError('Data inválida.');
+      return;
+    }
     if (!date) {
       setError('Informe a data, ou use "Remover data".');
       return;
@@ -85,7 +92,7 @@ export function DateEditor({ value, withTime, editLabel, url, body, onSaved, chi
       setError('Data inválida.');
       return;
     }
-    if (withTime && !DueTimeField.safeParse(time).success) {
+    if (withTime && (timeRef.current?.validity.badInput || !DueTimeField.safeParse(time).success)) {
       setError('Horário inválido.');
       return;
     }
@@ -130,13 +137,11 @@ export function DateEditor({ value, withTime, editLabel, url, body, onSaved, chi
             Data
           </Label>
           <Input
+            ref={dateRef}
             id={`${id}-date`}
             type="date"
             value={date}
-            onChange={(event) => {
-              setDate(event.target.value);
-              if (!event.target.value) setTime('');
-            }}
+            onChange={(event) => setDate(event.target.value)}
             className="w-auto"
             autoFocus
           />
@@ -147,6 +152,7 @@ export function DateEditor({ value, withTime, editLabel, url, body, onSaved, chi
               Horário (opcional)
             </Label>
             <Input
+              ref={timeRef}
               id={`${id}-time`}
               type="time"
               value={time}

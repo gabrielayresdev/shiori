@@ -129,24 +129,20 @@ export const DueTimeField = z.union([
   z.literal(''),
 ]);
 
-// Status change form (RF07; step date RF18).
-export const TransitionFormSchema = z
-  .object({
-    to: z.enum(STATUSES, 'Escolha o novo status.'),
-    note: z
-      .string()
-      .trim()
-      .max(
-        MAX_TRANSITION_NOTE,
-        `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE.toLocaleString('pt-BR')} caracteres.`,
-      ),
-    dueDate: DueDateField,
-    dueTime: DueTimeField,
-  })
-  .refine((values) => !values.dueTime || values.dueDate, {
-    path: ['dueTime'],
-    message: 'Informe a data para usar um horário.',
-  });
+// Status change form (RF07; step date RF18). A time without a date is dropped
+// on submit: its field is disabled then.
+export const TransitionFormSchema = z.object({
+  to: z.enum(STATUSES, 'Escolha o novo status.'),
+  note: z
+    .string()
+    .trim()
+    .max(
+      MAX_TRANSITION_NOTE,
+      `A anotação pode ter no máximo ${MAX_TRANSITION_NOTE.toLocaleString('pt-BR')} caracteres.`,
+    ),
+  dueDate: DueDateField,
+  dueTime: DueTimeField,
+});
 
 export type TransitionForm = z.infer<typeof TransitionFormSchema>;
 

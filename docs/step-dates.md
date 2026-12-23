@@ -214,7 +214,7 @@ where a.user_id = $1 and (
 
 - `TimelineEvent` ganha `dueDate: string | null`, `dueTime: string | null`.
 - `ApplicationListItem` ganha `step: { date: string; time: string | null } | null`.
-- `TransitionFormSchema` ganha `dueDate` (string vazia ou data) e `dueTime` (vazio ou `HH:MM`, exige data), com mensagens em português.
+- `TransitionFormSchema` ganha `dueDate` (string vazia ou data) e `dueTime` (vazio ou `HH:MM`, ignorado sem data), com mensagens em português.
 - `shownDeadline(app)` (em `web/lib/`): `saved` → `{ date: app.deadline, time: null }`, status de etapa → `app.step`, senão `null`. Usado pela célula, pelo card e pela ordenação da coluna.
 
 ### 7.2 Formatação (`web/lib/format.ts`)

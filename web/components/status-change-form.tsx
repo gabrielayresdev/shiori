@@ -26,6 +26,11 @@ import { transitionErrorMessage, transitionLabel } from '@/lib/labels';
 
 const NONE = 'none';
 
+function isHalfTyped(id: string): boolean {
+  const input = document.getElementById(id);
+  return input instanceof HTMLInputElement && input.validity.badInput;
+}
+
 type Props = {
   applicationId: number;
   current: Status;
@@ -47,13 +52,18 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
     register,
     handleSubmit,
     reset,
-    setValue,
+    setError: setFieldError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(TransitionFormSchema),
     defaultValues: { note: '', dueDate: '', dueTime: '' },
   });
-  const ids = { to: `status-to-${applicationId}`, note: `status-note-${applicationId}` };
+  const ids = {
+    to: `status-to-${applicationId}`,
+    note: `status-note-${applicationId}`,
+    dueDate: `status-due-date-${applicationId}`,
+    dueTime: `status-due-time-${applicationId}`,
+  };
   const items = TRANSITIONS[current].map((to) => ({
     value: to,
     label: transitionLabel(current, to),
@@ -66,6 +76,15 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
 
   async function onSubmit(values: FormValues) {
     setError(null);
+    // A half-typed date or time reads as '': only badInput tells it from empty.
+    if (isHalfTyped(ids.dueDate)) {
+      setFieldError('dueDate', { message: 'Data inválida.' });
+      return;
+    }
+    if (values.dueDate && isHalfTyped(ids.dueTime)) {
+      setFieldError('dueTime', { message: 'Horário inválido.' });
+      return;
+    }
     // Only the experiments of the chosen status: a choice made for another
     // status before switching is dropped.
     const assignments = experiments
@@ -198,19 +217,15 @@ export function StatusChangeForm({ applicationId, current, experiments, onChange
       {/* RF18: the date of the step this change starts. */}
       <div className="grid gap-3 sm:grid-cols-2">
         <FormField
-          id={`status-due-date-${applicationId}`}
+          id={ids.dueDate}
           label="Data da etapa (opcional)"
           type="date"
           hint="Prazo de um teste, dia de uma entrevista…"
           error={errors.dueDate?.message}
-          {...register('dueDate', {
-            onChange: (event: { target: { value: string } }) => {
-              if (!event.target.value) setValue('dueTime', '');
-            },
-          })}
+          {...register('dueDate')}
         />
         <FormField
-          id={`status-due-time-${applicationId}`}
+          id={ids.dueTime}
           label="Horário (opcional)"
           type="time"
           disabled={!dueDate}
