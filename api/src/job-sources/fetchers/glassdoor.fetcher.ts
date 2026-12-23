@@ -6,7 +6,7 @@ import { GenericFetcher } from './generic.fetcher.js';
 // Glassdoor's own country domains only: a look-alike (glassdoor.ws) must not
 // share the `jl` dedup key with real postings.
 const GLASSDOOR_HOST =
-  /(^|\.)glassdoor\.(com|com\.br|com\.au|com\.ar|com\.mx|co\.uk|co\.in|ca|de|fr|es|it|nl|be|at|ch|ie|sg|nz|com\.hk)$/;
+  /(^|\.)glassdoor\.(com|com\.br|com\.au|com\.ar|com\.mx|co\.uk|co\.in|ca|de|fr|es|it|nl|be|at|ch|ie|sg|co\.nz|nz|com\.hk)$/;
 const JOB_ID = /^\d{5,}$/;
 
 // Glassdoor links carry a new set of tracking params on every click (guid,

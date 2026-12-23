@@ -32,11 +32,25 @@ export function ApplicationContacts({
   contacts: Contact[];
   onChanged: () => void;
 }) {
-  const [editing, setEditing] = useState<Editing>(null);
+  const [requested, setEditing] = useState<Editing>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // A reload can drop the contact being edited (removed in another tab): its
+  // editor is gone, so nothing is being edited.
+  const editing =
+    requested?.kind === 'edit' && !contacts.some((contact) => contact.id === requested.id)
+      ? null
+      : requested;
 
   function open(next: Editing) {
     setEditing(next);
+    setError(null);
+  }
+
+  // A slow save can finish after its editor is gone: only close that editor,
+  // not another one opened since.
+  function closeEditor(id: number) {
+    setEditing((current) => (current?.kind === 'edit' && current.id === id ? null : current));
     setError(null);
   }
 
@@ -55,12 +69,12 @@ export function ApplicationContacts({
                   applicationId={applicationId}
                   contact={contact}
                   onDone={() => {
-                    open(null);
+                    closeEditor(contact.id);
                     onChanged();
                   }}
                   onCancel={() => open(null)}
                   onGone={(message) => {
-                    open(null);
+                    closeEditor(contact.id);
                     setError(message);
                     onChanged();
                   }}

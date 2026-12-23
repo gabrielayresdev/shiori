@@ -90,7 +90,7 @@
 ### RF03 — Importar vaga por texto
 - Se a busca falhar (bloqueio, authwall, página que depende de JavaScript), o formulário abre com um textarea para colar o texto da vaga, que passa pela mesma extração.
 - É o caminho manual para o LinkedIn quando o endpoint público falha.
-- **Botão "Enviar ao Shiori"** (bookmarklet, em Configurações): para sites que bloqueiam a leitura pelo servidor (o Glassdoor responde com o desafio do Cloudflare), um clique na aba da vaga lê o texto da página no navegador do usuário e abre `/import#url=…&text=…` numa nova aba. A importação lê o fragmento (que nunca chega a um servidor), apaga-o da barra de endereço e preenche o link e a caixa de texto como se o texto tivesse sido colado. A extração só roda com o clique em "Extrair dados" (qualquer site poderia abrir esse link e gastar a cota da LLM). Se houver texto selecionado (≥ 200 caracteres), ele é usado; senão o painel de detalhes da vaga (seletores do Glassdoor), senão o `main`/`article` com mais texto, senão o `body`. Truncado em 20 mil caracteres.
+- **Botão "Enviar ao Shiori"** (bookmarklet, em Configurações): para sites que bloqueiam a leitura pelo servidor (o Glassdoor responde com o desafio do Cloudflare), um clique na aba da vaga lê o texto da página no navegador do usuário e abre `/import#url=…&text=…` numa nova aba. A importação lê o fragmento (que nunca chega a um servidor), apaga-o da barra de endereço e preenche o link e a caixa de texto como se o texto tivesse sido colado. A extração só roda com o clique em "Extrair dados" (qualquer site poderia abrir esse link e gastar a cota da LLM). Se houver texto selecionado (≥ 200 caracteres), ele é usado; senão o painel de detalhes da vaga (seletores do Glassdoor), senão o `main`/`article` com mais texto, senão o `body`. Truncado em 20 mil caracteres. Numa página do Glassdoor sem o id da vaga na URL (busca), o link vai vazio e o usuário cola o da vaga: a URL da busca é a mesma para todas as vagas abertas nela.
 
 ### RF04 — Salvar candidatura
 - O usuário revisa ou corrige os campos e confirma.
@@ -638,7 +638,7 @@ Registrados como array via token (`JOB_FETCHERS`), com o `GenericFetcher` por ú
 #### Glassdoor
 
 - `canHandle`: os domínios do próprio Glassdoor (`.com`, `.com.br`, `.co.uk`, `.de`…, lista fixa) ou subdomínio deles; um domínio parecido (`glassdoor.ws`) cai no generic.
-- `externalId`: parâmetro `jl` ou `jobListingId` (só dígitos). Sem ele (busca sem `jl`, página de empresa), a URL normalizada, como no generic. Os links do Glassdoor trazem parâmetros de rastreio novos a cada clique (`guid`, `jrtk`, `uido`, `pos`…), então a URL normalizada não serviria para dedup.
+- `externalId`: parâmetro `jl` ou `jobListingId` (só dígitos). Sem ele (busca sem `jl`, página de empresa), a URL normalizada, como no generic; o bookmarklet não manda essas URLs. Os links do Glassdoor trazem parâmetros de rastreio novos a cada clique (`guid`, `jrtk`, `uido`, `pos`…), então a URL normalizada não serviria para dedup.
 - `fetch`: o mesmo do generic. Na prática o Cloudflare responde `403` com `cf-mitigated: challenge` → `blocked`, e o texto vem do botão "Enviar ao Shiori" ou de colar. **Não contornar o desafio** (headless "stealth", falsificar TLS, resolver captcha).
 
 #### Gupy (quando necessário)
