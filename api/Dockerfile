@@ -1,7 +1,7 @@
 # Must stay on a Node with the Brotli RCE fix (PRD §13). Every FROM pins the
 # image literally (Dependabot skips FROM ${ARG}); bump api/Dockerfile and
 # web/Dockerfile together.
-FROM node:24.24.0-alpine3.25 AS deps
+FROM node:26.15.1-alpine3.25 AS deps
 WORKDIR /app
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
@@ -16,13 +16,13 @@ USER node
 ENV CHECKPOINT_DISABLE=1
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
-FROM node:24.24.0-alpine3.25 AS prod-deps
+FROM node:26.15.1-alpine3.25 AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # The Prisma client is already compiled into dist.
 RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:24.24.0-alpine3.25 AS runtime
+FROM node:26.15.1-alpine3.25 AS runtime
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
