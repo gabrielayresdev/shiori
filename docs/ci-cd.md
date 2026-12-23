@@ -23,8 +23,8 @@
 | D3 | Gatilho do CD | Push em `main`, com `concurrency: { group: deploy, cancel-in-progress: false }`. | Dois merges seguidos não fazem dois deploys ao mesmo tempo, e um deploy no meio nunca é cancelado. |
 | D4 | Acesso à VPS | Usuário `deploy` no grupo `docker`, dono do clone em `/opt/shiori`. Sua chave no `authorized_keys`: `restrict,command="/opt/shiori/deploy/deploy.sh" ssh-ed25519 …`. O job manda o `github.sha` como comando SSH. O script o recebe em `SSH_ORIGINAL_COMMAND`, exige um SHA completo que esteja em `origin/main`, faz `git fetch` e `git checkout --detach <sha>` e se reexecuta na versão nova (todo o corpo fica numa função, lida antes do checkout reescrever o arquivo). | Deploya exatamente o commit que o CI daquele run testou, e não o que estiver em `main` na hora (um push durante o CI faria subir um commit não testado). A chave não dá shell, PTY nem forwarding, e só aceita commits de `main`. O grupo `docker` equivale a root: risco aceito, porque fazer deploy já exige isso. |
 | D5 | Secrets | GitHub Environment `production`, com deploy só a partir de `main`. Secrets `SSH_KEY`, `SSH_HOST`, `KNOWN_HOSTS` e variável `PUBLIC_URL`. Os env do app (`.env.api` etc.) ficam só na VPS. | Workflows de PR (inclusive de fork) não alcançam os secrets, e as credenciais do app nunca passam pelo GitHub. |
-| D6 | Script de deploy | `deploy/deploy.sh` (`set -euo pipefail`): recusa um clone com mudanças em arquivos versionados, backup (D7), `docker compose pull caddy postgres` (tags flutuantes, recebem patches), `docker compose build`, `docker compose up -d --remove-orphans`, `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`, `docker image prune -f`. | Se o build falhar, a versão antiga continua no ar. O `up` só recria o que mudou. O Caddyfile é um bind mount, e o Caddy não o relê sozinho. O prune impede que o disco encha. |
-| D7 | Backup | Se o `postgres` estiver rodando: `pg_dump -Fc` via `docker compose exec -T postgres` com `umask 077`, gravado num `.tmp` e renomeado para `backups/<UTC>.dump`. Guarda os 10 mais recentes. Se não estiver rodando (primeiro deploy), avisa e segue. `backups/` vai para o `.gitignore`. | O dump é feito antes do migrate, então guarda o estado da versão anterior. Ele é a volta de uma migration ruim. O rename evita um dump pela metade com cara de bom. |
+| D6 | Script de deploy | `deploy/deploy.sh` (`set -euo pipefail`): recusa um clone com mudanças em arquivos versionados, backup (D7), `docker compose pull caddy postgres` (tags flutuantes, recebem patches), `docker compose build`, `docker compose run --rm migrate`, `docker compose up -d --remove-orphans`, `caddy reload` no container (com até 10 tentativas), `docker image prune -f`. | Se o build ou a migration falhar, a versão antiga continua no ar (o `up` sozinho trocaria o `api` antes de o migrate terminar). O `up` só recria o que mudou. O Caddy não relê o Caddyfile sozinho, e um container recém-criado demora um pouco para aceitar o reload. O compose monta a pasta `caddy/`, e não o arquivo: o checkout troca o arquivo, e o mount continuaria no antigo. O prune impede que o disco encha. |
+| D7 | Backup | Se o volume `shiori_pg_data` existir: se o `postgres` não responder, sobe o serviço e espera ficar saudável (se não ficar, o deploy para); depois roda `pg_dump -Fc` via `docker compose exec -T postgres` com `umask 077`, gravado num `.tmp` e renomeado para `backups/<UTC>.dump`. Guarda os 10 mais recentes. Sem o volume (primeiro deploy), avisa e segue. `backups/` vai para o `.gitignore`. | O dump é feito antes do migrate, então guarda o estado da versão anterior. Ele é a volta de uma migration ruim. O rename evita um dump pela metade com cara de bom. |
 | D8 | Health check | Último passo do job: `curl -fsS -o /dev/null --retry 12 --retry-delay 10 --retry-all-errors "$PUBLIC_URL/api/health"`. | Testa o caminho inteiro (Caddy, TLS, web, BFF, api, banco) de fora da VPS, e falha o job se não responder em uns 2 minutos. O `/login` não serve: ele renderiza mesmo com a API fora. |
 | D9 | Segurança do workflow | `permissions: contents: read` no topo (o Gitleaks recebe só o que precisa). Actions fixadas por SHA completo, com a versão num comentário. Gatilho `pull_request`, nunca `pull_request_target`. Nenhum `${{ }}` de dado de PR dentro de `run:`. | Repositório público: protege a cadeia de dependências do CI e evita injeção de script. |
 | D10 | Dependabot | `.github/dependabot.yml`, semanal, `target-branch: develop`: `github-actions` (`/`), `docker` (`directories: [/api, /web]`, um grupo só) e `npm` (`/api` e `/web`, minor e patch agrupados por app, major em PR própria). | Pedido no PRD §13. O grupo do Docker mantém `web` e `api` na mesma versão do Node. |
@@ -43,7 +43,7 @@ push em main ──► deploy.yml
                                                sha em origin/main? → fetch, checkout --detach
                                                exec deploy/deploy.sh --checked-out
                                                  pg_dump → backups/
-                                                 compose build → up -d (migrate antes do api)
+                                                 compose build → run migrate → up -d
                                                  caddy reload · image prune
                         curl $PUBLIC_URL/api/health (retry ~2 min)
 ```
@@ -95,14 +95,17 @@ deploy:
 
 ## 7. Rollback
 1. Na VPS, como `deploy`: `/opt/shiori/deploy/deploy.sh <sha-bom>` (SHA completo, de um commit em `main`). O script recusa commits anteriores a ele: para um desses, `git checkout --detach <sha> && docker compose up -d --build` à mão, e antes do próximo deploy pelo Actions voltar com `git checkout --detach origin/main` (o comando fixo aponta para `deploy/deploy.sh`, que não existe nesses commits).
-2. Se a migration nova não for compatível com o código antigo, restaurar o dump anterior ao deploy ruim (as aspas simples fazem as variáveis expandirem dentro do container, onde existem):
+2. Se a migration nova não for compatível com o código antigo, restaurar o dump anterior ao deploy ruim, depois do passo 1. **Apaga tudo o que foi gravado desde o dump.** O schema é recriado porque o `pg_restore --clean` não remove as tabelas criadas depois do dump (as aspas simples fazem as variáveis expandirem dentro do container, onde existem):
    ```sh
    cd /opt/shiori
    docker compose stop api web
-   docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backups/<arquivo>.dump
+   docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public AUTHORIZATION pg_database_owner"' < /dev/null &&
+   docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction' < backups/<arquivo>.dump &&
    docker compose up -d
    ```
+   Se o `pg_restore` falhar, o banco fica vazio e o app parado: repetir com o mesmo dump ou com outro.
 3. Corrigir com um `hotfix/*`. O merge em `main` dispara o deploy normalmente.
+4. Se foi a migration que falhou, a versão antiga continua no ar, mas o Prisma recusa novas migrations até a falha ser resolvida: conferir o que ela chegou a aplicar, desfazer e rodar `docker compose run --rm migrate node_modules/.bin/prisma migrate resolve --rolled-back <migration>`.
 
 ## 8. Ordem de implementação
 1. D11 nos Dockerfiles, mantendo o comentário de que a versão do Node tem a correção do Brotli (PRD §13). Conferir com `docker build` local que os três alvos ainda buildam.

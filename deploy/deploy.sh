@@ -7,14 +7,25 @@
 set -euo pipefail
 
 keep=10
+# <project name>_<volume> from compose.yml.
+pg_volume=shiori_pg_data
 
 backup() {
-  if [ -z "$(docker compose ps --status running -q postgres)" ]; then
-    echo "[deploy] postgres is not running, skipping the backup"
+  local volumes file
+  # Its own assignment, so a failing docker command stops the deploy.
+  volumes=$(docker volume ls -q)
+  if ! grep -qx "$pg_volume" <<< "$volumes"; then
+    echo "[deploy] no database volume yet (first deploy), skipping the backup"
     return
   fi
+  # A working postgres is dumped as it is, before anything touches it. One that
+  # is down still has data to back up: `up` applies the checked-out compose.yml,
+  # so a deploy or rollback can repair what an earlier commit broke. If it still
+  # can't start, stop here: never migrate without a dump.
+  if ! docker compose exec -T postgres sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /dev/null; then
+    docker compose up -d --wait --wait-timeout 120 postgres
+  fi
   mkdir -p backups
-  local file
   file="backups/$(date -u +%Y%m%dT%H%M%SZ).dump"
   echo "[deploy] pg_dump to $file"
   (
@@ -51,6 +62,20 @@ checkout() {
   git checkout -q --detach "$sha"
 }
 
+# Caddy does not pick up Caddyfile changes on its own. If `up` has just recreated
+# the container, its admin endpoint takes a moment to listen.
+reload_caddy() {
+  local attempt
+  for attempt in {1..10}; do
+    if docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile; then
+      return
+    fi
+    echo "[deploy] caddy reload failed (attempt $attempt of 10)" >&2
+    sleep 2
+  done
+  return 1
+}
+
 main() {
   cd "$(dirname "$0")/.."
   if [ "${1:-}" != --checked-out ]; then
@@ -64,10 +89,11 @@ main() {
   # caddy and postgres use floating tags (caddy:2, postgres:17): pick up patches.
   docker compose pull -q caddy postgres
   docker compose build
-  # migrate runs before api (depends_on in compose.yml).
+  # On its own, before `up` replaces the old api: if the migration fails, the
+  # old version keeps running. `up` runs migrate again, with nothing to apply.
+  docker compose run --rm -T migrate < /dev/null
   docker compose up -d --remove-orphans
-  # The Caddyfile is a bind mount: Caddy does not pick up changes on its own.
-  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+  reload_caddy
   docker image prune -f
   echo "[deploy] done"
 }
