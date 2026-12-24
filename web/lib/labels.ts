@@ -239,3 +239,10 @@ export function contactErrorMessage(body: { reason?: string; code?: string }): s
   const key = body.reason ?? body.code;
   return (key && CONTACT_ERROR_LABEL[key]) || GENERIC_SAVE_ERROR;
 }
+
+// RF05: how many applications the table shows, after the filters.
+export function applicationsCountLabel(count: number, filtered: boolean): string {
+  const noun = count === 1 ? 'candidatura' : 'candidaturas';
+  if (!filtered) return `${count} ${noun}`;
+  return `${count} ${noun} ${count === 1 ? 'encontrada' : 'encontradas'}`;
+}
