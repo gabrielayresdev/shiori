@@ -10,7 +10,7 @@ import type { ActivitySummary } from '@/lib/activity';
 import { apiFetch } from '@/lib/api';
 import { filtersToApiSearch, hasFilters, parseFilters } from '@/lib/applications-filters';
 import type { ApplicationListItem } from '@/lib/job-data';
-import { TODOS_LOAD_ERROR } from '@/lib/labels';
+import { applicationsCountLabel, TODOS_LOAD_ERROR } from '@/lib/labels';
 import type { Todo } from '@/lib/todos';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -107,7 +107,13 @@ async function ApplicationsList({ searchParams }: { searchParams: SearchParams }
           Nenhuma candidatura com estes filtros.
         </p>
       ) : (
-        <ApplicationsTable applications={applications} now={now} />
+        <>
+          {/* The API returns every match (no pagination), so this is the filtered total. */}
+          <p role="status" className="t-small text-muted-foreground">
+            {applicationsCountLabel(applications.length, hasFilters(filters))}
+          </p>
+          <ApplicationsTable applications={applications} now={now} />
+        </>
       )}
     </div>
   );
